@@ -8,9 +8,11 @@ CloudPilot tests how a web application running on two OpenStack instances respon
 
 ## Run the local demo
 
+Run `docker compose up -d --build` from this directory, then open http://127.0.0.1:8000. Stop the stack with `docker compose down`.
+
 [Setup and controls for Windows and Ubuntu](docs/local-demo.md) · [OpenStack lab notes](infra/README.md)
 
-The starter uses FastAPI, HTTPX and a plain HTML/CSS/JavaScript dashboard. Run `run_local.py` after installing the dependencies. Enter `1` in the terminal to stop or restart web-01. This checks monitoring only. Octavia, OpenStack provisioning and Telegram alerts are upcoming tasks.
+The starter uses FastAPI, HTTPX and a plain HTML/CSS/JavaScript dashboard. Alternatively, run `run_local.py` after installing the dependencies. Enter `1` in the terminal to stop or restart web-01. This checks monitoring only. Octavia, OpenStack provisioning and Telegram alerts are upcoming tasks.
 
 ## Start here
 

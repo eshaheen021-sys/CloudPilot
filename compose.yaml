@@ -1,0 +1,34 @@
+x-app: &app
+  build: .
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  web-01:
+    <<: *app
+    environment:
+      INSTANCE_NAME: web-01
+    ports:
+      - "127.0.0.1:8001:8001"
+  web-02:
+    <<: *app
+    environment:
+      INSTANCE_NAME: web-02
+    ports:
+      - "127.0.0.1:8002:8001"
+  dashboard:
+    <<: *app
+    command: ["backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      WEB_01_HEALTH_URL: http://web-01:8001/health
+      WEB_02_HEALTH_URL: http://web-02:8001/health
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/openapi.json',timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s

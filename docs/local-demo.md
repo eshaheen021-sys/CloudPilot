@@ -1,5 +1,25 @@
 # Local development
 
+## Docker Compose
+
+From the repository root with Docker running and Compose v2 installed, run:
+
+```sh
+docker compose up -d --build
+docker compose ps
+```
+
+Open http://127.0.0.1:8000 and wait for both instances to report healthy. Run one command at a time and check the dashboard after each change.
+
+```sh
+docker compose stop web-01
+docker compose start web-01
+```
+
+Use `docker compose logs dashboard` to inspect the API and `docker compose down` to end the demo. Stop Compose before running the Python launcher or the automated test because they use the same host ports.
+
+## Python alternative
+
 Use Python 3.12 and Git. Run the commands from the repository root. No cloud account, Docker, npm or Telegram credentials are needed for this local exercise.
 
 ## Windows PowerShell
