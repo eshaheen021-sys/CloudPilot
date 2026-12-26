@@ -1,9 +1,10 @@
-"""The dashboard only observes the application credential's Nova project."""
+"""Observe Nova inventory and optional local HAProxy statistics."""
+
 import asyncio
 import json
 import os
 from collections import deque
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
@@ -13,6 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import nova
+from backend.traffic import Traffic
 
 INTERVAL = 5
 TIMEOUT = 8
@@ -76,13 +78,16 @@ async def lifespan(app):
     state.version = 0
     state.updated = 0
     state.changed = asyncio.Condition()
-    task = asyncio.create_task(monitor(state))
+    state.traffic = Traffic()
+    tasks = [asyncio.create_task(monitor(state))]
+    if state.traffic.enabled:
+        tasks.append(asyncio.create_task(state.traffic.poll()))
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(title="CloudPilot", lifespan=lifespan)
@@ -98,8 +103,9 @@ async def status(request: Request):
         row = snapshot("disconnected")
     else:
         row = state.history[-1]
-    return JSONResponse(row, status_code=200 if row["state"] == "connected" else 503,
-                        headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        row, status_code=200 if row["state"] == "connected" else 503, headers={"Cache-Control": "no-store"}
+    )
 
 
 @app.get("/api/live", response_class=StreamingResponse)
@@ -113,8 +119,16 @@ async def live(request: Request):
                 seen, frame = state.version, state.frame
             yield frame
 
-    return StreamingResponse(frames(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        frames(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/traffic")
+async def traffic(request: Request):
+    return JSONResponse(request.app.state.traffic.report(), headers={"Cache-Control": "no-store"})
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend", html=True))

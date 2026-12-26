@@ -2,6 +2,10 @@
 
 **[دليل الفريق بالعربي — تجهيز OpenStack وتشغيل الموقع والداشبورد](SETUP-AR.md)**
 
+**Live dashboard.** Overview, Traffic, Servers, Incidents and Reports separate Nova power states from HAProxy health. For an existing managed lab, run `bash setup.sh --metrics` on the Ubuntu host (brief proxy restart on first enable), keep the printed SSH tunnel open and run `python -m backend.run_nova --lab` on the dashboard computer. See [the team guide](SETUP-AR.md) for ports and setup. Standard mode opens Servers without HAProxy. Use the theme switch to save a light or dark preference.
+
+Counts reflect HTTP 2xx/3xx vs 4xx/5xx since the current proxy started. Server shares exclude proxy-generated errors. Recovery measures observed HAProxy DOWN to UP transitions. A pool outage means no healthy backend. Export before closing the dashboard process (150 samples, 100 incidents in memory). CSV covers traffic and incidents, JSON includes Nova, and Print supports Save as PDF.
+
 On the Ubuntu lab host, use `bash setup.sh --check` before deployment. Read the guide for the isolated DevStack network option. Only one operator should provision each shared lab.
 
 **OpenStack access is required for live data.** CloudPilot shows the virtual machines in your OpenStack project. Each teammate runs a dashboard on their own computer. The dashboard authenticates with Keystone and reads instance details from Nova every five seconds. It never starts sample servers or substitutes demo data during outages.

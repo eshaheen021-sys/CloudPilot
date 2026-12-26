@@ -1,196 +1,214 @@
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>CloudPilot | OpenStack instances</title>
-
-    <link rel="stylesheet" href="/style.css">
-
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CloudPilot · Overview</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem("cp-theme") === "light" ? "light" : "dark";
+      } catch {}
+    </script>
     <script src="/status.js" defer></script>
-</head>
-
-<body>
-
-    <!-- Header -->
-    <header class="header">
-
-        <div class="container navbar">
-
-            <div class="brand">
-
-                <svg viewBox="0 0 64 48"
-                     fill="none"
-                     width="44"
-                     aria-hidden="true">
-
-                    <path d="M42 39H15
-                             C-1 39 0 17 15 17
-                             C18 2 39 1 45 15"
-                          stroke="#F1F5F9"
-                          stroke-width="3.5"
-                          stroke-linecap="round"/>
-
-                    <path d="M21 25L60 10L44 39L35 29Z"
-                          fill="#378BFF"/>
-
-                    <path d="M35 29L60 10L30 26Z"
-                          fill="#93C5FD"/>
-
-                    <path d="M35 29L33 37L40 32Z"
-                          fill="#2563EB"/>
-
-                </svg>
-
-                <span>CloudPilot</span>
-
-            </div>
-
-            <nav class="navigation">
-
-                <a hidden aria-disabled="true"
-                   id="demoLink">
-                    Open VIP
-                </a>
-
-                <a href="/" class="active">
-                    Dashboard
-                </a>
-
-            </nav>
-
-            <div class="service" id="service">
-
-                <span class="dot"></span>
-
-                <span id="summary" role="status">
-                    Checking...
-                </span>
-
-            </div>
-
+    <script src="/traffic.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <a href="#overview" class="brand">
+        <svg viewBox="0 0 64 48" width="40" aria-hidden="true">
+          <path
+            d="M42 39H15C-1 39 0 17 15 17C18 2 39 1 45 15"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          />
+          <path d="M21 25L60 10L44 39L35 29Z" fill="#408aff" />
+          <path d="M35 29L60 10L30 26Z" fill="#9bcbff" />
+          <path d="M35 29L33 37L40 32Z" fill="#2563eb" />
+        </svg>
+        CloudPilot
+      </a>
+      <div class="navlabel">WORKSPACE</div>
+      <nav id="nav" aria-label="Workspace"></nav>
+      <div class="asidefoot">
+        <div class="navlabel">CONNECTIONS</div>
+        <div id="service" title="OpenStack"><i></i><span id="summary">Checking Nova</span></div>
+        <div id="proxy"><i></i><span id="proxyLabel">Checking HAProxy</span></div>
+        <a href="/docs" target="_blank" rel="noopener">API documentation ↗</a>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <span class="crumb">Workspace <b>/</b> <strong id="crumb"></strong></span>
+        <div class="actions">
+          <button id="theme" title="Switch theme"></button>
+          <a id="demoLink" class="button primary" hidden target="_blank" rel="noopener noreferrer"
+            >Open website ↗</a
+          >
         </div>
-
-    </header>
-
-    <!-- Dashboard -->
-    <main class="container dashboard">
-
-        <!-- Page Title -->
+      </header>
+      <div class="content">
         <div class="page-header">
-
-            <h1>OpenStack instances</h1>
-
-            <div class="last-check">
-
-                <svg class="icon" viewBox="0 0 24 24">
-                    <path d="M20 7V3M20 7H16
-                             M4 17V21M4 17H8
-                             M20 7A9 9 0 0 0 4 10
-                             M4 17A9 9 0 0 0 20 14"/>
-                </svg>
-
-                <span id="stream" role="status">Connecting</span>
-                <span id="lastChecked">
-                    Last checked --:--:--
-                </span>
-
-            </div>
-
+          <div>
+            <h1 id="pageTitle">Overview</h1>
+            <p id="subtitle"></p>
+          </div>
+          <div class="fresh" id="fresh"></div>
         </div>
-
-        <p class="scope">Nova power states · Application health is not measured here.</p>
-        <section class="server-grid"
-                 id="members"
-                 aria-label="OpenStack instances">
-
-            <div class="loading">
-                Connecting to OpenStack…
-            </div>
-
-        </section>
-
-        <!-- Response Time Chart -->
-        <section class="chart-card">
-
-            <div class="section-header">
-
-                <h2>Nova inventory request time</h2>
-
-                <select id="chartRange"
-                        aria-label="Number of checks">
-
-                    <option value="15">
-                        Last 15 checks
-                    </option>
-
-                    <option value="30" selected>
-                        Last 30 checks
-                    </option>
-
-                    <option value="60">
-                        Last 60 checks
-                    </option>
-
+        <div id="notice" hidden></div>
+        <section id="overview">
+          <div id="kpis" class="kpis"></div>
+          <div class="split">
+            <article>
+              <div class="section-header">
+                <h2>Traffic over time</h2>
+                <select id="range" aria-label="Traffic chart window">
+                  <option value="60">Last minute</option>
+                  <option value="180">Last 3 min</option>
+                  <option value="300" selected>Last 5 min</option>
                 </select>
-
-            </div>
-
-            <div class="chart-container">
-
-                <canvas id="responseChart"
-                        aria-label="OpenStack request time in milliseconds">
-                </canvas>
-
-            </div>
-
-            <p id="caption">Waiting for live samples…</p>
-        </section>
-
-        <!-- Recent Events -->
-        <section class="events-section">
-
+              </div>
+              <div id="legend" class="legend"></div>
+              <div id="series" class="plot"></div>
+            </article>
+            <article>
+              <h2>Traffic split</h2>
+              <div id="distribution"></div>
+            </article>
+          </div>
+          <article>
             <div class="section-header">
-
-                <h2>Recent events</h2>
-
-                <span class="healthy-count"
-                      id="healthyCount">
-                    Checking...
-                </span>
-
+              <h2>Backend health</h2>
+              <a href="#traffic">View traffic →</a>
             </div>
-
-            <div class="events-list" id="events" aria-label="Changes within the last 60 checks">
-
-                <div class="empty-events">
-                    Waiting for OpenStack…
-                </div>
-
+            <div id="backends"></div>
+          </article>
+          <article>
+            <div class="section-header">
+              <h2>Recent incidents</h2>
+              <a href="#incidents">View all →</a>
             </div>
-
+            <div id="recent"></div>
+          </article>
         </section>
-
-        <!-- Footer -->
-        <footer>
-
-            <span>
-                CloudPilot · OpenStack Nova · VM state only
-            </span>
-
-            <a href="/docs" target="_blank"
-               rel="noopener">
-                API Docs ↗
-            </a>
-
-        </footer>
-
+        <section id="traffic" hidden>
+          <div id="trafficKpis" class="kpis"></div>
+          <article>
+            <div class="section-header">
+              <h2>HTTP responses</h2>
+              <span class="muted">Last 5 minutes</span>
+            </div>
+            <div class="legend">
+              <span><i class="ok"></i>Successful</span><span><i class="bad"></i>Failed</span>
+            </div>
+            <div class="plot" id="httpChart"></div>
+          </article>
+          <article>
+            <h2>Server breakdown</h2>
+            <div id="breakdown"></div>
+          </article>
+          <article>
+            <h2>How to read the counters</h2>
+            <p>
+              Totals count final HTTP 2xx–5xx responses at the public listener since HAProxy started or its
+              counters were reset. Each asset and manual /health request counts. Internal health checks and
+              direct server links bypass these counters.
+            </p>
+            <p>
+              The split uses responses attributed to each backend. An error returned by the proxy itself may
+              have no server. Gaps mean no measurement. A separate connection failure before an HTTP response
+              is not counted.
+            </p>
+          </article>
+        </section>
+        <section hidden id="servers">
+          <div class="section-header">
+            <h2>Nova instances</h2>
+            <div class="muted">
+              <span id="stream">Connecting</span> · <span id="lastChecked">Waiting</span>
+            </div>
+          </div>
+          <div id="members" class="server-grid"></div>
+          <article>
+            <div class="section-header">
+              <h2>Nova inventory request time</h2>
+              <select id="chartRange" aria-label="Number of Nova checks">
+                <option value="15">Last 15 checks</option>
+                <option value="30" selected>Last 30 checks</option>
+                <option value="60">Last 60 checks</option>
+              </select>
+            </div>
+            <div class="chart-container">
+              <canvas id="responseChart" aria-label="OpenStack request time in milliseconds"></canvas>
+            </div>
+            <p id="caption">Waiting for samples…</p>
+          </article>
+          <article>
+            <div class="section-header">
+              <h2>Nova events</h2>
+              <span class="muted" id="healthyCount"></span>
+            </div>
+            <div id="events"></div>
+          </article>
+        </section>
+        <section hidden id="incidents">
+          <div class="kpis" id="recoveryKpis"></div>
+          <article>
+            <div class="section-header">
+              <h2>Recovery log</h2>
+              <select id="filter" aria-label="Filter incidents">
+                <option value="all">All incidents</option>
+                <option value="down">Ongoing</option>
+                <option value="recovered">Recovered</option>
+                <option value="interrupted">Interrupted</option>
+              </select>
+            </div>
+            <div id="incidentLog"></div>
+          </article>
+          <article>
+            <h2>What does recovery mean?</h2>
+            <p>
+              Server recovery runs from HAProxy marking a server DOWN until it marks it UP. Detection
+              thresholds are included in those transitions. “Pool” means no healthy backend remained. A single
+              server failure can leave the pool available.
+            </p>
+            <p>
+              Times use observed transitions, estimated to the second. Interruptions in monitoring are
+              excluded from averages. Very short events between samples may be missed.
+            </p>
+          </article>
+        </section>
+        <section hidden id="reports">
+          <div class="actions">
+            <button id="print" class="primary">Print / Save PDF</button><button id="csv">Export CSV</button
+            ><button id="json">Download JSON</button>
+          </div>
+          <article id="paper">
+            <div class="section-header">
+              <h2>CloudPilot · Service report</h2>
+              <span class="muted" id="reportDate"></span>
+            </div>
+            <p id="reportScope"></p>
+            <div id="reportTotals"></div>
+            <h3>Traffic by server</h3>
+            <div id="reportTraffic"></div>
+            <h3>Availability &amp; recovery</h3>
+            <div id="reportStats"></div>
+            <div id="reportLog"></div>
+            <h3>OpenStack inventory</h3>
+            <div id="reportVM"></div>
+            <p>
+              Success covers HTTP 2xx and 3xx. Failure covers 4xx and 5xx. Traffic shares only include
+              attributed responses. Recovery is the observed DOWN → UP interval. Pool outages are measured
+              separately. Interrupted observations have no confirmed recovery time.
+            </p>
+          </article>
+        </section>
+        <footer>CloudPilot <span>OpenStack Nova · HAProxy</span></footer>
+      </div>
     </main>
-
-</body>
-
+  </body>
 </html>

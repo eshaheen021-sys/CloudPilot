@@ -29,7 +29,7 @@ if not Path(".env").exists():
 main()'
 fi
 
-if [[ ${1:-} != --help && ${1:-} != -h && -z ${OS_CLOUD:-} && -z ${OS_AUTH_URL:-} && -r /opt/stack/devstack/openrc ]]; then
+if [[ ${1:-} != --metrics && ${1:-} != --help && ${1:-} != -h && -z ${OS_CLOUD:-} && -z ${OS_AUTH_URL:-} && -r /opt/stack/devstack/openrc ]]; then
     root_dir=$PWD
     cd /opt/stack/devstack
     set +e
@@ -63,6 +63,7 @@ parser = argparse.ArgumentParser(
     description="Provision CloudPilot on an existing Ubuntu OpenStack lab.",
     epilog="Use bash setup.sh --dashboard separately for a read-only dashboard.",
 )
+parser.add_argument("--metrics", action="store_true", help="enable read-only loopback statistics on the existing managed proxy only")
 parser.add_argument("--check", action="store_true", help="inspect only, no provisioning")
 parser.add_argument("--count", type=int, choices=[1, 2], default=2, help="minimum number of servers")
 parser.add_argument("--bind", help="private IPv4 on this host for HAProxy, default Keystone IPv4")
@@ -359,6 +360,52 @@ def check_memory(count, ram):
         )
 
 
+STATS = """
+listen cloudpilot_metrics
+    bind 127.0.0.1:9101
+    mode http
+    stats enable
+    stats uri /stats
+    stats scope cloudpilot_frontend
+    stats scope cloudpilot_servers
+"""
+
+
+def enable_metrics():
+    require(len(sys.argv)==2, "Use --metrics by itself.")
+    original = read(cfg)
+    require(original.startswith(marker+" ") and "cloudpilot_servers" in original and
+            "Description=CloudPilot Load Balancer" in read(lb_unit),
+            "Expected a managed CloudPilot HAProxy installation.")
+    changed = STATS not in original
+    if changed:
+        require("cloudpilot_metrics" not in original and not run("ss","-H","-lnt","sport","=","9101"),
+                "Port 9101 or metrics listener already in use.")
+        with tempfile.NamedTemporaryFile("w") as tmp:
+            tmp.write(original.rstrip()+"\n"+STATS)
+            tmp.flush()
+            run("/usr/sbin/haproxy","-c","-f",tmp.name)
+        write_root(Path(str(cfg)+".before-metrics"),original)
+    try:
+        if changed:
+            write_root(cfg,original.rstrip()+"\n"+STATS)
+            run("sudo","systemctl","restart",lb_unit.name)
+        data = run("curl","--noproxy","*","-fsS","--retry","4","--retry-connrefused",
+                   "--max-time","4","http://127.0.0.1:9101/stats;csv")
+        if "cloudpilot_frontend,FRONTEND," not in data or "cloudpilot_servers,BACKEND," not in data:
+            raise ValueError("Missing proxy rows")
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        if changed:
+            write_root(cfg,original)
+            run("sudo","systemctl","restart",lb_unit.name)
+        raise
+    print("Metrics ready on loopback. Forward these ports from your dashboard computer:")
+    flags = ["-L 127.0.0.1:9101:127.0.0.1:9101"]
+    for n, ip in re.findall(r"server web-0([12]) ([0-9.]+):8001 ",original):
+        flags.append(f"-L 127.0.0.1:900{n}:{address(ip)}:8001")
+    print("ssh -NT -o ExitOnForwardFailure=yes",*flags,"USER@LAB_HOST")
+
+
 def setup_lb(bind, members, old):
     config = f"""{marker} {prefix}
 global
@@ -379,6 +426,7 @@ backend cloudpilot_servers
 """
     for label, ip in members.items():
         config += f"    server {label} {ip}:8001 check inter 3s fall 3 rise 2\n"
+    config += STATS
     unit = f"""{marker}
 [Unit]
 Description=CloudPilot Load Balancer
@@ -434,6 +482,8 @@ WantedBy=multi-user.target
 
 def main():
     require(os.geteuid() != 0, "Use the regular lab account with sudo access.")
+    if args.metrics:
+        return enable_metrics()
     require(re.fullmatch(r"[a-z][a-z0-9-]{0,28}", prefix), "Invalid prefix.")
     require(1024 <= args.port <= 65535 and args.wait > 0, "Check port and timeout.")
     for prog in ["ip", "curl", "ssh-keygen", "openstack", "systemctl", "sudo", "sha256sum"]:

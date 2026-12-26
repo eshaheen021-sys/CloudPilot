@@ -53,6 +53,39 @@ class InstallerTest(unittest.TestCase):
         nap.start()
         self.addCleanup(nap.stop)
 
+    def test_metrics_idempotent_and_local_only(self):
+        ns = self.env
+        cfg = ns["cfg"]
+        original = ns["marker"] + " cloudpilot\nbackend cloudpilot_servers\n"
+        cfg.write_text(original)
+        ns["lb_unit"].write_text("Description=CloudPilot Load Balancer")
+        commands = []
+
+        def command(*args):
+            commands.append(args)
+            if args[0] == "curl":
+                return "cloudpilot_frontend,FRONTEND,\ncloudpilot_servers,BACKEND,"
+            return ""
+
+        ns["run"] = command
+        with patch.object(sys, "argv", ["setup", "--metrics"]):
+            ns["enable_metrics"]()
+            ns["enable_metrics"]()
+        self.assertEqual(cfg.read_text().count("bind 127.0.0.1:9101"), 1)
+        self.assertEqual(Path(str(cfg)+".before-metrics").read_text(), original)
+        self.assertEqual(sum("restart" in cmd for cmd in commands), 1)
+        self.assertFalse(any("openstack" in cmd for cmd in commands))
+
+    def test_metrics_restores_config_on_missing_stats(self):
+        ns = self.env
+        original = ns["marker"] + " cloudpilot\nbackend cloudpilot_servers\n"
+        ns["cfg"].write_text(original)
+        ns["lb_unit"].write_text("Description=CloudPilot Load Balancer")
+        ns["run"] = lambda *args: ""
+        with patch.object(sys, "argv", ["setup", "--metrics"]), self.assertRaises(ValueError):
+            ns["enable_metrics"]()
+        self.assertEqual(ns["cfg"].read_text(), original)
+
     def write(self, path, text):
         self.writes.append(path.name)
         path.write_text(text)
