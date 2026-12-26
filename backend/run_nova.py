@@ -1,11 +1,21 @@
 """Interactive Nova-only dashboard launcher."""
 import os
 from getpass import getpass
+from pathlib import Path
 
 import uvicorn
+from dotenv import dotenv_values
+
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 def main():
+    settings = dotenv_values(ENV_FILE, encoding="utf-8-sig", interpolate=False)
+    for key in ("OS_AUTH_URL", "OS_APPLICATION_CREDENTIAL_ID", "OS_APPLICATION_CREDENTIAL_SECRET"):
+        if not os.getenv(key) and settings.get(key):
+            os.environ[key] = settings[key]
+
     default = "http://192.168.56.10/identity/v3"
     if not os.getenv("OS_AUTH_URL"):
         os.environ["OS_AUTH_URL"] = input(f"Keystone URL [{default}]: ").strip() or default

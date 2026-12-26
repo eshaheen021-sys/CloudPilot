@@ -20,6 +20,14 @@ Use your Keystone v3 URL, application credential ID and secret for a project
 reader. The default URL is for the isolated VirtualBox lab. Use HTTPS outside
 that lab. The secret prompt hides input. Keep secrets out of Git and screenshots.
 
+## Remember credentials locally
+
+Copy `.env.example` to `.env` in the project root once, keeping any existing
+file. Fill in the two empty values between the single quotes. Save as UTF-8
+and restart the launcher. Nonempty shell variables take priority. The launcher
+prompts for missing values only. Compose also reads the root `.env` file.
+This file stores plaintext secrets. Keep it private and never force-add it to Git.
+
 ## Linux and Docker
 
 In a Python virtual environment run `python -m pip install -r requirements.txt`
