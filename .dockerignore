@@ -5,6 +5,10 @@
 !backend/*.py
 !demo/
 !demo/*.py
+!demo/templates/*.html
+!demo/static/css/*.css
+!demo/static/js/*.js
+!demo/static/images/*.svg
 !monitoring/
 !monitoring/*.py
 !frontend/

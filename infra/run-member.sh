@@ -13,5 +13,5 @@ cd "$(dirname "$0")/.."
 docker build -t cloudpilot:lab .
 docker run -d --name cloudpilot-member --restart unless-stopped \
     --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-    -e "INSTANCE_NAME=$1" -p "$ip:8001:8001" cloudpilot:lab
+    -e "DASHBOARD_URL=${DASHBOARD_URL:-}" -e "INSTANCE_NAME=$1" -p "$ip:8001:8001" cloudpilot:lab
 curl --noproxy '*' --retry 10 --retry-connrefused --retry-delay 1 -fsS "http://$ip:8001/health"
