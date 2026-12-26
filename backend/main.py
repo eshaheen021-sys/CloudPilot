@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend.nova import router as nova_router
 from monitoring.probes import probe
 
 targets = {
@@ -59,6 +60,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="CloudPilot", lifespan=lifespan)
+app.include_router(nova_router)
 
 
 @app.get("/api/status")

@@ -22,6 +22,9 @@ services:
     <<: *app
     command: ["backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
+      OS_AUTH_URL: ${OS_AUTH_URL:-}
+      OS_APPLICATION_CREDENTIAL_ID: ${OS_APPLICATION_CREDENTIAL_ID:-}
+      OS_APPLICATION_CREDENTIAL_SECRET: ${OS_APPLICATION_CREDENTIAL_SECRET:-}
       WEB_01_HEALTH_URL: http://web-01:8001/health
       WEB_02_HEALTH_URL: http://web-02:8001/health
     ports:
