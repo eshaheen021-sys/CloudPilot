@@ -22,7 +22,11 @@ targets = {
 
 async def sample(client):
     members = await asyncio.gather(*(probe(client, name, url) for name, url in targets.items()))
-    return {"checked_at": datetime.now(timezone.utc).isoformat(), "members": members}
+    result = {"checked_at": datetime.now(timezone.utc).isoformat(), "members": members}
+    # Only the public demo URL belongs in the browser, never internal probe URLs.
+    if demo_url := os.getenv("DEMO_URL"):
+        result["demo_url"] = demo_url
+    return result
 
 
 async def monitor(state):
