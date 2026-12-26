@@ -1,8 +1,8 @@
-# دليل العمل على CloudPilot
+# Contributing to CloudPilot
 
-## أول مرة
+## Check out your first branch
 
-اختار فرعك من [جدول الفريق](README.md). المثال لعماد. لو عندك نسخة محلية ابدأ من أمر fetch داخل مجلد المشروع.
+Find your branch in the [team table](README.md). This example uses Emad's branch. If you already have a local clone, start at `git fetch origin` from the project directory.
 
 ```bash
 git clone https://github.com/mohamadsaid79/CloudPilot.git
@@ -11,15 +11,15 @@ git fetch origin
 git switch feat/cp-02-demo-health
 ```
 
-لو صلاحيتك قراءة فقط، اعمل [Fork](https://github.com/mohamadsaid79/CloudPilot/fork) على حسابك. من نسخة المشروع اللي نزلتها بالأوامر السابقة، أضف الريموت مرة واحدة بعد استبدال YOUR_USERNAME باسم حسابك.
+If you have read-only access, [fork CloudPilot](https://github.com/mohamadsaid79/CloudPilot/fork). In the clone above, add your fork as a remote once. Replace YOUR_USERNAME with your GitHub username.
 
 ```bash
 git remote add personal https://github.com/YOUR_USERNAME/CloudPilot.git
 ```
 
-## رفع التغييرات
+## Push changes
 
-راجع الملفات اللي هترفعها. المثال يفترض إنك أنشأت ملفات التطبيق داخل demo.
+Review the staged files before committing. This example assumes you added the application files under `demo/`.
 
 ```bash
 git status --short
@@ -29,26 +29,26 @@ git commit -m "feat(demo): expose instance health (CP-02)"
 git push -u origin HEAD
 ```
 
-لو بتستخدم Fork استبدل أمر الرفع الأخير بـ `git push -u personal HEAD`. افتح طلب دمج من فرعك إلى **mohamadsaid79/CloudPilot → develop**. لو مش ظاهر اختار Compare across forks وحدّد حسابك كمصدر.
+If you use a fork, replace the last command with `git push -u personal HEAD`. Open a pull request from your task branch into **mohamadsaid79/CloudPilot → develop**. If your fork is missing from the branch list, select **Compare across forks** and choose your account as the source.
 
-## المراجعة والدمج
+## Review and merge
 
-1. اكتب رقم المهمة في العنوان، مثل `CP-02 Add demo health endpoint`، وفي الوصف اكتب `Refs #2`. اذكر خطوات التجربة والنتيجة.
-2. اطلب مراجعة من زميل. يقترح أن يراجع محمد وعمر شغل بعض، وعماد ووليد شغل بعض. لو فيه عائق سجله في المهمة فورًا.
-3. بعد نجاح التجربة ادمج في `develop`. أرفق الدليل في المهمة وأغلقها يدويًا بعد استيفاء المطلوب. المهام المشتركة تفضل مفتوحة لحين إتمام كل الأجزاء.
-4. بعد اختبار النسخة المجمعة افتح طلب دمج من `develop` إلى `main` للنسخة المستقرة. احتفظ بفرع `develop`.
+1. Include the task ID in the title, for example `CP-02 Add demo health endpoint`. Include `Refs #2` in the description and explain how you tested the change and what happened.
+2. Request a teammate's review. Suggested review pairs are Mohamad and Omar, and Emad and Waleed. Report blockers in the issue as soon as they arise.
+3. After testing, merge into `develop`. Add evidence to the issue and close it manually when the work is complete. Keep shared issues open until everyone has finished their part.
+4. Test the integrated build, then open a pull request from `develop` into `main` for the stable release. Keep `develop` after merging.
 
-## المهمة التالية
+## Start your next task
 
-ابدأ من أحدث نسخة مجمعة. المثال لمهمة CP-05.
+Branch from the latest integrated version. For CP-05, run these commands.
 
 ```bash
 git fetch origin
 git switch -c feat/cp-05-nova-status origin/develop
 ```
 
-## اتفاقات الفريق
+## Coordinate across the team
 
-- يشارك عماد مع وليد مثالًا لرد `/health` يوضح اسم النسخة وحالة الجاهزية. يختبر وليد الاستجابة الناجحة والمهلة قبل توفر البيئة.
-- يشارك عمر مع محمد حالة خدمات OpenStack والموارد المتاحة بدون بيانات الدخول. يشارك محمد مثال JSON مع عماد ووليد قبل دمج الواجهة.
-- المستودع عام. راجع التغييرات والصور والسجلات قبل النشر. احتفظ بملفات OpenStack ومفاتيح SSH وتوكن البوت محليًا. استخدم قيمًا وهمية فقط في `.env.example`.
+- Emad shares a sample `/health` response with Waleed showing the instance name and readiness. Waleed tests successful responses and timeouts locally while the lab is being prepared.
+- Omar shares OpenStack service status and available resources with Mohamad, keeping credentials private. Mohamad shares sample JSON with Emad and Waleed before dashboard integration.
+- This repository is public. Check changes, screenshots and logs before posting. Keep OpenStack credentials, SSH keys and bot tokens local. Use placeholder values in `.env.example`.

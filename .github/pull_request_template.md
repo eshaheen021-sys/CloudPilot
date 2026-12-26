@@ -1,10 +1,11 @@
-## المهمة
-Refs #<!-- اكتب رقم المهمة هنا -->
+## Related issue
 
-## التغيير
+Refs #<!-- Enter the issue number here -->
 
-## خطوات التجربة والنتيجة
+## What changed?
 
-- [ ] اخترت develop كهدف للمهمة أو main لإصدار مجمّع.
-- [ ] جرّبت التغيير وسجّلت النتيجة أو وضّحت سبب تعذّر الاختبار.
-- [ ] راجعت الملفات والصور وتأكدت إنها خالية من الأسرار.
+## Test steps and results
+
+- [ ] This PR targets develop for a task or main for an integrated release.
+- [ ] I tested the change and recorded the result, or explained what blocked testing.
+- [ ] I checked the files and screenshots for secrets.
