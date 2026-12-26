@@ -65,6 +65,8 @@ function card(vm, history) {
     }
     node.append(title, details, strip,
         element("p", "pass-count", active + "/" + known + " observations ACTIVE"));
+    const link = window.vmLink?.(vm);
+    if (link) node.append(link);
     return node;
 }
 
@@ -109,7 +111,7 @@ function renderEvents(rows) {
 }
 
 function unavailable(state) {
-    setVip(null);
+
     $("service").className = "service unknown";
     $("summary").textContent = labels[state];
     $("stream").className = "";
@@ -146,7 +148,7 @@ function render(rows) {
     $("stream").textContent = "Live";
     $("stream").className = "live";
     $("healthyCount").textContent = active + " of " + total + " ACTIVE";
-    setVip(last.demo_url);
+    if (last.demo_url) setVip(last.demo_url);
     $("members").replaceChildren(...(total ? last.servers.map(vm => card(vm, samples)) : [
         element("div", "loading", "Connected · No instances in this OpenStack project.")
     ]));
@@ -216,6 +218,9 @@ function drawLine(
 
 
 function drawMainChart() {
+    if ($("servers").hidden) return;
+    const css = getComputedStyle(document.documentElement);
+    for(const key in COLORS) COLORS[key] = css.getPropertyValue("--" + key).trim();
     const canvas = $("responseChart");
     const { ctx, width, height } =
         setupCanvas(canvas);
