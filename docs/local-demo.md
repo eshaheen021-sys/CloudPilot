@@ -65,3 +65,33 @@ These are three local processes. The launcher does not provision VMs, balance tr
 ## Automated smoke test
 
 Stop the launcher first. With the virtual environment active, run `python -m unittest discover -s tests -v`. The test uses ports 8000 through 8002 and checks both failure and recovery.
+
+## Demo and dashboard links
+
+Open the dashboard on port 8000 or a demo on 8001 or 8002. The default links
+reuse the browser's hostname. The dashboard selects the first healthy local
+member. That shortcut only changes the link. It cannot balance traffic.
+
+For a lab, set DEMO_URL on the dashboard to the public HTTP(S) URL of the
+load balancer and DASHBOARD_URL on each web server to the dashboard's public
+HTTP(S) URL. These values are visible to browsers. Never put credentials in
+them. With a configured VIP the Demo link keeps using it even if probes fail.
+The demo shows the instance that answered the latest /health request.
+The X-CloudPilot-Instance response header identifies the server that served /.
+
+For local Compose overrides, export both variables and run:
+
+```sh
+docker compose -f compose.yaml -f compose.links.yaml up -d --build
+```
+
+For the Nova lab, set DASHBOARD_URL before running infra/run-member.sh and
+add -e DEMO_URL to the dashboard docker run command with DEMO_URL exported.
+These navigation settings are independent of WEB_01_HEALTH_URL and
+WEB_02_HEALTH_URL. They do not enable Octavia.
+
+To verify the UI, stop web-01, stop web-02, then restart each in turn.
+Wait for a new live frame between steps. Check Degraded, All checks failed,
+Degraded and All healthy. Refresh within 60 samples and check that each
+transition appears once. Interrupt the event stream and verify Status unknown
+without a spurious server failure. Restore the stream and check Live returns.

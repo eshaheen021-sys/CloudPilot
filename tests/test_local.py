@@ -20,7 +20,14 @@ class LocalTest(unittest.TestCase):
         with subprocess.Popen([sys.executable, "run_local.py"], stdin=subprocess.PIPE,
                               cwd=Path(__file__).resolve().parents[1], text=True) as launcher:
             try:
-                for step, expected in enumerate(([True, True], [False, True], [True, True])):
+                steps = [
+                    ([True, True], "1"),
+                    ([False, True], "2"),
+                    ([False, False], "2"),
+                    ([False, True], "1"),
+                    ([True, True], None),
+                ]
+                for step, (expected, toggle) in enumerate(steps):
                     deadline = time.monotonic() + 15
                     actual = None
                     while time.monotonic() < deadline:
@@ -47,9 +54,20 @@ class LocalTest(unittest.TestCase):
                         self.assertEqual(states, expected)
                         self.assertLessEqual(len(history), 60)
                     print("Stream and snapshot readiness:", actual, flush=True)
-                    if step < 2:
-                        launcher.stdin.write("1\n")
+                    if step == 0:
+                        for port, name in [(8001, "web-01"), (8002, "web-02")]:
+                            with client.open(f"http://127.0.0.1:{port}/", timeout=5) as page:
+                                self.assertEqual(page.headers["X-CloudPilot-Instance"], name)
+                                self.assertIn(b"/static/js/app.js", page.read())
+                    if toggle:
+                        launcher.stdin.write(toggle + "\n")
                         launcher.stdin.flush()
+                transitions = []
+                for row in history:
+                    state = [member["ready"] for member in row["members"]]
+                    if not transitions or transitions[-1] != state:
+                        transitions.append(state)
+                self.assertEqual(transitions[-len(steps):], [state for state, _ in steps])
                 self.assertIn(b"Instance health", get("/"))
                 self.assertIn(b"/api/status", get("/openapi.json"))
             finally:
