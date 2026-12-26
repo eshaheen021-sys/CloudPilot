@@ -1,4 +1,6 @@
-# OpenStack deployment
+# Docker and Octavia deployment
+
+For the lightweight Ubuntu + HAProxy path, use the [team setup guide](../SETUP-AR.md). Do not run both HTTP services on port 8001 on the same VM.
 
 Omar owns Nova, Neutron and Octavia. Record available capacity, provider, host placement and sanitized test results. Keep cloud credentials off the demo VMs and out of Git.
 

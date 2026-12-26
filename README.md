@@ -1,5 +1,9 @@
 # CloudPilot
 
+**[دليل الفريق بالعربي — تجهيز OpenStack وتشغيل الموقع والداشبورد](SETUP-AR.md)**
+
+On the Ubuntu lab host, use `bash setup.sh --check` before deployment. Read the guide for the isolated DevStack network option. Only one operator should provision each shared lab.
+
 **OpenStack access is required for live data.** CloudPilot shows the virtual machines in your OpenStack project. Each teammate runs a dashboard on their own computer. The dashboard authenticates with Keystone and reads instance details from Nova every five seconds. It never starts sample servers or substitutes demo data during outages.
 
 **[Set up your dashboard on Windows or Linux](docs/local-demo.md)** · [OpenStack deployment](infra/README.md) · [Contributing](CONTRIBUTING.md) · [Tasks](https://github.com/mohamadsaid79/CloudPilot/issues) · [Pull requests](https://github.com/mohamadsaid79/CloudPilot/pulls)
@@ -8,7 +12,7 @@
 
 - **Cloud access.** Use your own running OpenStack lab or connect to the team's shared project over an approved private network. A shared project lets all four teammates see the same VMs. Each person needs their own reader application credential.
 - **A dashboard runtime.** Choose Git and Python 3.12, or Git and Docker Compose. Both options require reachable Keystone and Nova endpoints. Installing Docker alone does not provide OpenStack.
-- **The right checkout.** For the CP-05 preview, use `feat/cp-05-nova`. Keep your task branch separate. The [setup guide](docs/local-demo.md) includes a fresh clone and update commands.
+- **The right checkout.** Use `develop` for the integrated version. Keep your task branch separate. The [setup guide](docs/local-demo.md) includes a fresh clone and update commands.
 
 > The example `192.168.56.10` belongs to one VirtualBox host-only lab. Copying that address to another laptop does not connect it to the lab. Ask Omar for the shared endpoint or use your own lab address.
 
@@ -18,7 +22,7 @@ Open [the dashboard](http://127.0.0.1:8080) after setup. If Nova returns `ACTIVE
 
 ## How we will test high availability
 
-The team will deploy the same web application on two Nova instances behind an Octavia load balancer. During a controlled outage, we will keep requesting the load balancer address, record failures and measure Telegram alert delivery. A VM can be `ACTIVE` while its web application is down. Use the [HTTP test procedure](infra/README.md) to verify traffic continues.
+`setup.sh` serves the demo UI on Nova instances behind host HAProxy. The separate Docker and Octavia deployment is an alternative. During a controlled outage, we will keep requesting the load balancer address, record failures and measure Telegram alert delivery. A VM can be `ACTIVE` while its web application is down. Follow the [HAProxy test](SETUP-AR.md) or the [Docker and Octavia procedure](infra/README.md) for the deployment you chose.
 
 [CP-01](https://github.com/mohamadsaid79/CloudPilot/issues/1) tracks whether the project also requires a redundant OpenStack control plane.
 
