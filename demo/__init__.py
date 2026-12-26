@@ -1,0 +1,1 @@
+"""CloudPilot demo package."""
