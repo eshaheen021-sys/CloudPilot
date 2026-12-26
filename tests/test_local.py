@@ -1,77 +1,51 @@
-"""Smoke test the launcher on free local ports 8000-8002."""
+"""Regression tests for the OpenStack-only dashboard. No running cloud required."""
+import asyncio
 import json
-from pathlib import Path
-import subprocess
-import sys
-import time
 import unittest
-from urllib.request import ProxyHandler, build_opener
+from types import SimpleNamespace
+from unittest.mock import patch
 
-client = build_opener(ProxyHandler({}))
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from backend import main
 
 
-def get(path):
-    with client.open("http://127.0.0.1:8000" + path, timeout=5) as response:
-        return response.read()
+class DashboardTest(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnect_and_recovery_without_fallback(self):
+        vm = {"id": "one", "status": "ACTIVE", "name": "lab"}
+        available = {"servers": [vm]}
+        outage = HTTPException(503, "Nova inventory unavailable")
+        rejected = HTTPException(502, "OpenStack rejected the application credential")
+        missing = HTTPException(503, "OpenStack credentials not configured")
+        results = [available, outage, rejected, missing, {"servers": []}, available]
+        expected = ["connected", "disconnected", "unauthorized", "unconfigured",
+                    "connected", "connected"]
+        req = SimpleNamespace(app=main.app)
+        with patch.object(main.nova, "servers", side_effect=results), patch.object(main, "INTERVAL", 0.1):
+            async with main.lifespan(main.app):
+                frames = (await main.live(req)).body_iterator
+                for index, state in enumerate(expected):
+                    frame = await asyncio.wait_for(anext(frames), timeout=3)
+                    window = json.loads(frame.split("data: ")[1])
+                    self.assertEqual(len(window), index + 1)
+                    row = window[-1]
+                    self.assertEqual(row["source"], "openstack")
+                    self.assertEqual(row["state"], state)
+                    response = await main.status(req)
+                    self.assertEqual(json.loads(response.body), row)
+                    if state != "connected":
+                        self.assertEqual(response.status_code, 503)
+                        self.assertIsNone(row["servers"])
+                        self.assertIsNone(row["latency_ms"])
+                    else:
+                        self.assertEqual(row["servers"], [] if index == 4 else [vm])
+                await frames.aclose()
 
-
-class LocalTest(unittest.TestCase):
-    def test_stop_and_recovery(self):
-        with subprocess.Popen([sys.executable, "run_local.py"], stdin=subprocess.PIPE,
-                              cwd=Path(__file__).resolve().parents[1], text=True) as launcher:
-            try:
-                steps = [
-                    ([True, True], "1"),
-                    ([False, True], "2"),
-                    ([False, False], "2"),
-                    ([False, True], "1"),
-                    ([True, True], None),
-                ]
-                for step, (expected, toggle) in enumerate(steps):
-                    deadline = time.monotonic() + 15
-                    actual = None
-                    while time.monotonic() < deadline:
-                        self.assertIsNone(launcher.poll())
-                        try:
-                            members = json.loads(get("/api/status"))["members"]
-                            self.assertEqual([m["instance"] for m in members], ["web-01", "web-02"])
-                            actual = [m["ready"] for m in members]
-                            if actual == expected:
-                                break
-                        except OSError:
-                            pass
-                        time.sleep(0.25)
-                    self.assertEqual(actual, expected)
-                    with client.open("http://127.0.0.1:8000/api/live", timeout=6) as feed:
-                        self.assertEqual(feed.headers.get_content_type(), "text/event-stream")
-                        for line in feed:
-                            if not line.startswith(b"data: "):
-                                continue
-                            history = json.loads(line[6:])
-                            states = [m["ready"] for m in history[-1]["members"]]
-                            if states == expected or time.monotonic() >= deadline:
-                                break
-                        self.assertEqual(states, expected)
-                        self.assertLessEqual(len(history), 60)
-                    print("Stream and snapshot readiness:", actual, flush=True)
-                    if step == 0:
-                        for port, name in [(8001, "web-01"), (8002, "web-02")]:
-                            with client.open(f"http://127.0.0.1:{port}/", timeout=5) as page:
-                                self.assertEqual(page.headers["X-CloudPilot-Instance"], name)
-                                self.assertIn(b"/static/js/app.js", page.read())
-                    if toggle:
-                        launcher.stdin.write(toggle + "\n")
-                        launcher.stdin.flush()
-                transitions = []
-                for row in history:
-                    state = [member["ready"] for member in row["members"]]
-                    if not transitions or transitions[-1] != state:
-                        transitions.append(state)
-                self.assertEqual(transitions[-len(steps):], [state for state, _ in steps])
-                self.assertIn(b"Instance health", get("/"))
-                self.assertIn(b"/api/status", get("/openapi.json"))
-            finally:
-                if launcher.poll() is None:
-                    launcher.stdin.write("q\n")
-                    launcher.stdin.flush()
-                    launcher.wait(timeout=20)
+    def test_dashboard_uses_only_the_stream(self):
+        client = TestClient(main.app)
+        script = client.get("/status.js").text
+        self.assertIn('new EventSource("/api/live")', script)
+        self.assertNotIn("127.0.0.1", script)
+        self.assertNotIn("web-01", script)
+        self.assertNotIn("All healthy", script)

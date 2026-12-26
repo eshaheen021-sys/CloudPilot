@@ -1,0 +1,227 @@
+"""Exercise the lab installer without touching a cloud, sudo or system services."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(ROOT)
+        source = (ROOT / "setup.sh").read_text().split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+        self.env = ns = {"__name__": "installer"}
+        with patch.object(sys, "argv", ["setup", "--bind", "192.168.56.10"]):
+            exec(compile(source, "setup.sh", "exec"), ns)
+        self.project = "a" * 32
+        self.servers, self.fips, self.rules, self.writes = [], [], [], []
+        self.key = self.root / ".ssh/cloudpilot-key"
+        self.key.parent.mkdir()
+        self.key.touch()
+        Path(str(self.key) + ".pub").write_text("ssh-ed25519 example")
+        ns.update(
+            key=self.key,
+            cfg=self.root / "cfg",
+            lb_unit=self.root / "lb.service",
+            net_unit=self.root / "net.service",
+            available=lambda: 2500,
+            run=self.command,
+            health=self.health,
+            write_root=self.write,
+            service=self.write,
+            os=unittest.mock.Mock(geteuid=lambda: 1000),
+            shutil=unittest.mock.Mock(which=lambda _: True),
+        )
+        self.counter = 0
+        self.used = []
+        self.healthy = True
+        proc = patch.object(ns["subprocess"], "run", side_effect=AssertionError("unexpected subprocess"))
+        self.addCleanup(proc.stop)
+        proc.start()
+        self.proc = proc
+        nap = patch.object(ns["time"], "sleep")
+        nap.start()
+        self.addCleanup(nap.stop)
+
+    def write(self, path, text):
+        self.writes.append(path.name)
+        path.write_text(text)
+
+    def health(self, ip, port):
+        if port == 8001:
+            return "web-0" + ip[-1]
+        if self.healthy:
+            self.counter += 1
+            return "web-0" + str(self.counter % len(self.servers) + 1)
+
+    def command(self, *args):
+        if args[0] == "sudo" or args[0] == "ss":
+            return ""
+        if args[0] == "/usr/sbin/haproxy":
+            self.assertIn("http-check expect status 200", Path(args[-1]).read_text())
+            return ""
+        if args[0] == "ip":
+            if "addr" in args:
+                return '[{"ifname":"enp0s8","addr_info":[{"local":"192.168.56.10"}]}]'
+            return '[{"dev":"br-ex","prefsrc":"172.24.4.1"}]'
+        self.assertEqual(args[0], "openstack")
+        if args[1] == "token":
+            return self.project
+        if args[1:3] == ("keypair", "show"):
+            return "ssh-ed25519 example"
+        return json.dumps(self.cloud(args[1:]))
+
+    def cloud(self, a):
+        results = {
+            "network show private": {"id": "private"},
+            "network show public": {"id": "public", "name": "public", "router:external": True},
+            "subnet list": [{"ID": "sub", "Subnet": "172.24.4.0/24"}],
+            "subnet show": {"gateway_ip": "172.24.4.1", "cidr": "172.24.4.0/24"},
+            "flavor show": {"id": "d1", "ram": 512, "disk": 5},
+            "image list": [{"Name": "cloudpilot-ubuntu-24.04", "ID": "img", "Status": "active"}],
+            "image show": {"virtual_size": 3758096384},
+            "keypair list": [{"Name": "cloudpilot-key"}],
+            "security group list": [{"Name": "cloudpilot-web", "ID": "sg"}],
+            "security group rule list": self.rules,
+            "server list": self.servers,
+            "server show": {
+                "status": "ACTIVE",
+                "key_name": "cloudpilot-key",
+                "project_id": self.project,
+                "security_groups": [{"name": "cloudpilot-web"}],
+                "properties": {"cloudpilot_setup": "v1"},
+            },
+            "floating ip list": self.fips,
+        }
+        for key, value in results.items():
+            if " ".join(a).startswith(key):
+                return value
+        if a[:2] == ("port", "list"):
+            return [{"ID": "port" + a[3]}]
+        self.writes.append(" ".join(a[:3]))
+        if a[:4] == ("security", "group", "rule", "create"):
+            port = a[a.index("--dst-port") + 1] if "--dst-port" in a else ""
+            self.rules.append(
+                {
+                    "IP Protocol": a[a.index("--protocol") + 1],
+                    "IP Range": a[a.index("--remote-ip") + 1],
+                    "Port Range": port + ":" + port,
+                }
+            )
+        elif a[:2] == ("server", "create"):
+            self.assertIn("--use-config-drive", a)
+            self.used.append(Path(a[a.index("--user-data") + 1]).read_text())
+            sid = str(len(self.servers) + 1)
+            self.servers.append({"Name": a[a.index("--wait") + 1], "ID": sid})
+            return {"id": sid}
+        elif a[:3] == ("floating", "ip", "create"):
+            ip = "172.24.4.1" + str(len(self.fips) + 1)
+            self.fips.append(
+                {
+                    "Port": None,
+                    "Floating IP Address": ip,
+                    "Floating Network": "public",
+                    "Description": a[a.index("--description") + 1],
+                }
+            )
+            return {"floating_ip_address": ip}
+        elif a[:4] == ("server", "add", "floating", "ip"):
+            self.fips[-1]["Port"] = "port" + a[4]
+        else:
+            self.fail(a)
+
+    def deploy(self):
+        # A package install is simulated, never executed on the runner.
+        with patch.object(subprocess, "run", side_effect=self.install):
+            self.env["main"]()
+
+    def install(self, argv, **kwargs):
+        self.assertEqual(argv[:2], ["sudo", "apt-get"])
+
+    def test_two_nodes_and_rerun(self):
+        self.deploy()
+        self.assertEqual([len(x) for x in (self.servers, self.fips, self.rules)], [2, 2, 3])
+        self.assertNotEqual(*self.used)
+        self.writes.clear()
+        self.deploy()
+        self.assertFalse(self.writes)
+
+    def test_check_and_memory_guard(self):
+        self.env["args"].check = True
+        self.deploy()
+        self.env["args"].check = False
+        self.env["available"] = lambda: 580
+        with self.assertRaisesRegex(SystemExit, "MiB"):
+            self.deploy()
+        self.assertFalse(self.writes)
+
+    def test_preserve_previous_config_on_failed_proxy(self):
+        self.env["args"].count = 1
+        self.deploy()
+        old = self.env["cfg"].read_text()
+        self.env["args"].count = 2
+        self.healthy = False
+        with self.assertRaisesRegex(SystemExit, "HAProxy"):
+            self.deploy()
+        self.assertEqual(old, self.env["cfg"].read_text())
+
+    def test_duplicate_name_is_rejected(self):
+        self.servers.extend([{"Name": "cloudpilot-web-01"}] * 2)
+        with self.assertRaisesRegex(SystemExit, "Ambiguous"):
+            self.deploy()
+        self.assertFalse(self.writes)
+
+    def test_fresh_project_creation_and_resume(self):
+        cloud = self.cloud
+        self.key.unlink()
+        Path(str(self.key) + ".pub").unlink()
+
+        def fresh(a):
+            if a[:2] in (("keypair", "list"), ("image", "list")) or a[:3] == ("security", "group", "list"):
+                return []
+            if a[:3] == ("security", "group", "create"):
+                return {"id": "sg"}
+            if a[:2] == ("image", "create"):
+                return {"id": "img"}
+            return cloud(a)
+
+        self.cloud = fresh
+        cmd = self.command
+
+        def first(*a):
+            if a[0] == "ssh-keygen":
+                self.key.touch()
+                Path(str(self.key) + ".pub").write_text("ssh-ed25519 example")
+                return ""
+            if a[0] == "curl":
+                return "abc *ubuntu-24.04-minimal-cloudimg-amd64.img"
+            if a[0] == "sha256sum":
+                return "abc filename"
+            if a[:3] == ("openstack", "keypair", "create"):
+                return ""
+            return cmd(*a)
+
+        self.env["run"] = first
+        self.deploy()
+        self.cloud = cloud
+        self.env["run"] = cmd
+        self.writes.clear()
+        self.deploy()
+        self.assertFalse(self.writes)
+
+    def test_unrelated_listener_is_preserved(self):
+        self.env["cfg"].write_text("unrelated configuration")
+        self.env["lb_unit"].write_text("unrelated unit")
+        with self.assertRaisesRegex(SystemExit, "Existing HAProxy"):
+            self.deploy()
+        self.assertFalse(self.writes)

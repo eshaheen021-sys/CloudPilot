@@ -1,11 +1,5 @@
-# Optional public links for a lab or reverse proxy. Internal probes stay private.
+# Optional public links for a lab or reverse proxy. Use the actual Octavia VIP.
 services:
   dashboard:
     environment:
       DEMO_URL: ${DEMO_URL:-}
-  web-01:
-    environment:
-      DASHBOARD_URL: ${DASHBOARD_URL:-}
-  web-02:
-    environment:
-      DASHBOARD_URL: ${DASHBOARD_URL:-}

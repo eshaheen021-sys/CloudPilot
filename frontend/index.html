@@ -7,7 +7,7 @@
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0">
 
-    <title>CloudPilot | Instance health</title>
+    <title>CloudPilot | OpenStack instances</title>
 
     <link rel="stylesheet" href="/style.css">
 
@@ -52,9 +52,9 @@
 
             <nav class="navigation">
 
-                <a aria-disabled="true"
+                <a hidden aria-disabled="true"
                    id="demoLink">
-                    Demo
+                    Open VIP
                 </a>
 
                 <a href="/" class="active">
@@ -83,7 +83,7 @@
         <!-- Page Title -->
         <div class="page-header">
 
-            <h1>Service overview</h1>
+            <h1>OpenStack instances</h1>
 
             <div class="last-check">
 
@@ -103,13 +103,13 @@
 
         </div>
 
-        <!-- Server Cards -->
+        <p class="scope">Nova power states · Application health is not measured here.</p>
         <section class="server-grid"
                  id="members"
-                 aria-label="Instance health">
+                 aria-label="OpenStack instances">
 
             <div class="loading">
-                Checking servers...
+                Connecting to OpenStack…
             </div>
 
         </section>
@@ -119,7 +119,7 @@
 
             <div class="section-header">
 
-                <h2>Response time</h2>
+                <h2>Nova inventory request time</h2>
 
                 <select id="chartRange"
                         aria-label="Number of checks">
@@ -140,24 +140,10 @@
 
             </div>
 
-            <div class="chart-legend">
-
-                <div>
-                    <span class="legend-dot blue"></span>
-                    web-01
-                </div>
-
-                <div>
-                    <span class="legend-dot green"></span>
-                    web-02
-                </div>
-
-            </div>
-
             <div class="chart-container">
 
                 <canvas id="responseChart"
-                        aria-label="Server response time in milliseconds">
+                        aria-label="OpenStack request time in milliseconds">
                 </canvas>
 
             </div>
@@ -182,7 +168,7 @@
             <div class="events-list" id="events" aria-label="Changes within the last 60 checks">
 
                 <div class="empty-events">
-                    No incidents recorded yet.
+                    Waiting for OpenStack…
                 </div>
 
             </div>
@@ -193,7 +179,7 @@
         <footer>
 
             <span>
-                CloudPilot · Direct HTTP monitoring
+                CloudPilot · OpenStack Nova · VM state only
             </span>
 
             <a href="/docs" target="_blank"
