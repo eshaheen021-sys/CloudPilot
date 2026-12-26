@@ -1,0 +1,11 @@
+# Optional public links for a lab or reverse proxy. Internal probes stay private.
+services:
+  dashboard:
+    environment:
+      DEMO_URL: ${DEMO_URL:-}
+  web-01:
+    environment:
+      DASHBOARD_URL: ${DASHBOARD_URL:-}
+  web-02:
+    environment:
+      DASHBOARD_URL: ${DASHBOARD_URL:-}
