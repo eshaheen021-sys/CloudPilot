@@ -1,8 +1,12 @@
 # Contributing to CloudPilot
 
+## Run the dashboard before changing code
+
+Follow the [OpenStack setup guide](docs/local-demo.md). The live dashboard requires access to Keystone and Nova. Use a separate preview checkout to test CP-05 while working on another branch. Each teammate keeps a personal reader credential in the ignored `.env` file. Never distribute a shared secret.
+
 ## Check out your first branch
 
-Find your branch in the [team table](README.md). This example uses Emad's branch. If you already have a local clone, start at `git fetch origin` from the project directory.
+Use the branch assigned in your task. The original starting branches were `docs/cp-01-ha-scope` (Mohamad), `feat/cp-02-demo-health` (Emad), `infra/cp-03-openstack` (Omar) and `feat/cp-04-telegram` (Waleed). For new tasks follow [Start your next task](#start-your-next-task). This example uses Emad's branch. If you already have a local clone, start at `git fetch origin` from the project directory.
 
 ```bash
 git clone https://github.com/mohamadsaid79/CloudPilot.git
@@ -40,11 +44,11 @@ If you use a fork, replace the last command with `git push -u personal HEAD`. Op
 
 ## Start your next task
 
-Branch from the latest integrated version. For CP-05, run these commands.
+Branch from the latest integrated version. For example, use the following pattern with your own task ID and description.
 
 ```bash
 git fetch origin
-git switch -c feat/cp-05-nova-status origin/develop
+git switch -c feat/cp-xx-description origin/develop
 ```
 
 ## Coordinate across the team

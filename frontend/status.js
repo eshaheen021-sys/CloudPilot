@@ -1,225 +1,155 @@
-const $ = (id) => document.getElementById(id);
-
-const SERVER_NAMES = ["web-01", "web-02"];
-
-const COLORS = {
-    blue: "#579bff",
-    green: "#59dfb5",
-    red: "#ff747f",
-    muted: "#94a3b8",
-    grid: "#27364b"
+const $ = id => document.getElementById(id);
+const COLORS = {blue: "#579bff", muted: "#94a3b8", grid: "#27364b"};
+const clock = value => new Date(value).toLocaleTimeString("en-GB");
+const labels = {
+    unauthorized: "Credentials rejected",
+    unconfigured: "Credentials missing",
+    disconnected: "OpenStack disconnected",
+    stale: "Live stream interrupted"
 };
-
-const MAX_SAMPLES = 60;
-const STALE_MS = 7500;
 let samples = [];
-let latestMembers = [];
-let staleTimer;
-let lastEventKey = "";
+let timer;
+let lastEvents = null;
 
-function setDemoLink(url) {
+function element(tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+}
+
+function setVip(value) {
     const link = $("demoLink");
+    link.hidden = true;
     link.removeAttribute("href");
-    link.setAttribute("aria-disabled", "true");
-    if (!url) return;
+    if (!value) return;
     try {
-        const target = new URL(url);
-        if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return;
+        const target = new URL(value);
+        if (!["https:", "http:"].includes(target.protocol) || target.username || target.password) return;
         link.href = target.href;
+        link.hidden = false;
         link.removeAttribute("aria-disabled");
     } catch {
-        // Never navigate to an invalid deployment URL.
+        // No VIP configured. Never substitute a local web server.
     }
 }
 
-function formatTime(date) {
-    return new Date(date).toLocaleTimeString("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit"
-    });
-}
-
-
-/* =========================
-   Server Icon
-========================= */
-
-function serverIcon() {
-    return `
-        <svg class="icon" viewBox="0 0 24 24">
-            <rect x="3" y="3"
-                  width="18" height="7"
-                  rx="2"/>
-            <rect x="3" y="14"
-                  width="18" height="7"
-                  rx="2"/>
-            <path d="M7 6.5H7.1M7 17.5H7.1"/>
-        </svg>
-    `;
-}
-
-
-/* =========================
-   Service Status
-========================= */
-
-function updateServiceStatus(members, demoUrl) {
-    const healthy = members.filter(
-        member => member.ready
-    ).length;
-    const total = members.length;
-    $("healthyCount").textContent =
-        `${healthy} of ${total} healthy`;
-    if (healthy === total) {
-        $("service").className = "service online";
-        $("summary").textContent = "All healthy";
-    } else if (healthy > 0) {
-        $("service").className = "service degraded";
-        $("summary").textContent = "Degraded";
-    } else {
-        $("service").className = "service offline";
-        $("summary").textContent = "All checks failed";
+function card(vm, history) {
+    const node = element("article", "server-card");
+    const title = element("div", "server-top");
+    const state = vm.status === "ACTIVE" ? "healthy" : vm.status === "ERROR" ? "offline" : "unknown";
+    title.append(element("h3", "server-name", vm.name || vm.id),
+                 element("span", "server-status " + state, vm.status));
+    const details = element("dl", "details");
+    const size = (n, unit) => n == null ? "—" : n + " " + unit;
+    for (const [label, value] of [
+        ["IPv4", vm.ipv4.join(", ") || "—"],
+        ["vCPU", vm.vcpus ?? "—"],
+        ["RAM", size(vm.ram_mb, "MB")],
+        ["Disk", size(vm.disk_gb, "GB")]
+    ]) {
+        const item = element("div", "");
+        item.append(element("dt", "", label), element("dd", "", value));
+        details.append(item);
     }
-    // A configured VIP stays stable. Selecting a port is only a local demo convenience.
-    const index = members.findIndex(member => member.ready);
-    const local = new URL("/", location.origin);
-    local.port = String(8001 + index);
-    setDemoLink(demoUrl || (index < 0 ? null : local.href));
-}
-
-function renderServers(members) {
-    $("members").innerHTML = members.map((member, index) => {
-        const healthy = member.ready;
-        const state = healthy
-            ? "healthy"
-            : "offline";
-        const statusText = healthy
-            ? "Healthy"
-            : "Failed";
-        const latency = healthy
-            ? `${member.latency_ms.toFixed(1)} ms`
-            : "Check failed";
-        return `
-            <article class="server-card">
-                <div class="server-top">
-                    <div class="server-left">
-                        <div class="server-icon">
-                            ${serverIcon()}
-                        </div>
-                        <h3 class="server-name">
-                            ${SERVER_NAMES[index]}
-                        </h3>
-                    </div>
-                    <div class="server-status ${state}">
-                        ${statusText}
-                    </div>
-                    <span class="latency ${healthy ? "" : "failed"}">
-                        ${latency}
-                    </span>
-                </div>
-                <canvas
-                    class="mini-chart"
-                    id="miniChart${index}">
-                </canvas>
-                <div class="strip" aria-hidden="true">
-                    ${samples.map(row => row.values[index] === null
-                        ? '<i class="down"></i>' : '<i></i>').join("")}
-                </div>
-                <p class="pass-count">${samples.filter(row => row.values[index] !== null).length}/${samples.length} checks passed</p>
-            </article>
-        `;
-    }).join("");
-    drawMiniCharts();
-
-}
-
-
-/* =========================
-   Events
-========================= */
-
-function renderEvents(events) {
-    const key = JSON.stringify(events);
-    if (key === lastEventKey) return;
-    lastEventKey = key;
-    const container = $("events");
-    container.replaceChildren();
-    if (events.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "empty-events";
-        empty.textContent =
-            "No status changes in the current sample window.";
-        container.appendChild(empty);
-        return;
+    const strip = element("div", "strip");
+    strip.setAttribute("aria-hidden", "true");
+    let active = 0, known = 0;
+    for (const row of history) {
+        const status = row.byId.get(vm.id)?.status;
+        if (status) known++;
+        if (status === "ACTIVE") active++;
+        const mark = element("i", status === "ACTIVE" ? "" : status ? "inactive" : "unknown");
+        mark.title = row.time + " · " + (status || "No reading");
+        strip.append(mark);
     }
-    events.forEach(event => {
-        const row = document.createElement("div");
-        row.className = "event-row";
-        const time = document.createElement("span");
-        time.className = "event-time";
-        time.textContent = event.time;
-        const message = document.createElement("div");
-        message.className = "event-message";
-        const indicator = document.createElement("span");
-        indicator.className =
-            `event-indicator ${event.type}`;
-        const text = document.createElement("span");
-        text.textContent = event.message;
-        message.append(indicator, text);
-        row.append(time, message);
-        container.appendChild(row);
-    });
-
+    node.append(title, details, strip,
+        element("p", "pass-count", active + "/" + known + " observations ACTIVE"));
+    return node;
 }
 
-
-/* =========================
-   Detect Server Changes
-========================= */
-
-// Every SSE frame contains the server's rolling window. Rebuild from that
-// window so a reload or reconnection cannot duplicate or lose transitions.
-function normalize(row) {
-    if (!Array.isArray(row?.members) || !Number.isFinite(Date.parse(row.checked_at))) {
-        throw new Error("Invalid sample");
-    }
-    const members = SERVER_NAMES.map(name => row.members.find(m => m.instance === name));
-    if (!members.every(m => m && typeof m.ready === "boolean" &&
-        Number.isFinite(m.latency_ms) && m.latency_ms >= 0)) {
-        throw new Error("Invalid member");
-    }
-    return {
-        time: formatTime(row.checked_at),
-        members,
-        values: members.map(m => m.ready ? m.latency_ms : null),
-        demoUrl: row.demo_url
-    };
-}
-
-function renderFrame(rows) {
-    if (!Array.isArray(rows) || !rows.length) throw new Error("Empty stream");
-    samples = rows.slice(-MAX_SAMPLES).map(normalize);
-    const latest = samples.at(-1);
-    latestMembers = latest.members;
+function renderEvents(rows) {
     const events = [];
-    for (let i = 1; i < samples.length; i++) {
-        samples[i].members.forEach((member, j) => {
-            if (member.ready === samples[i-1].members[j].ready) return;
-            events.unshift({
-                type: member.ready ? "recovery" : "failure",
-                message: member.instance + (member.ready ? " recovered successfully" : " failed its health check"),
-                time: samples[i].time
-            });
-        });
+    for (let n = 0; n < rows.length; n++) {
+        const row = rows[n], prev = rows[n-1];
+        const add = (type, text) => events.unshift([row.time, type, text]);
+        if (row.state !== "connected") {
+            if (prev?.state !== row.state) add("warning", labels[row.state]);
+            continue;
+        }
+        if (!prev) continue;
+        if (prev.state !== "connected") {
+            add("recovery", "OpenStack connection restored");
+            continue;
+        }
+        for (const [id, vm] of row.byId) {
+            const old = prev.byId.get(id);
+            if (!old) add("recovery", vm.name + " appeared in Nova");
+            else if (vm.status !== old.status)
+                add(vm.status === "ACTIVE" ? "recovery" : "warning",
+                    vm.name + " · " + old.status + " → " + vm.status);
+        }
+        for (const [id, vm] of prev.byId) {
+            if (!row.byId.has(id)) add("warning", vm.name + " left the inventory");
+        }
     }
-    updateServiceStatus(latestMembers, latest.demoUrl);
-    renderServers(latestMembers);
-    renderEvents(events);
+    const key = JSON.stringify(events);
+    if (key === lastEvents) return;
+    lastEvents = key;
+    const nodes = events.map(([time, type, text]) => {
+        const line = element("div", "event-row");
+        const message = element("div", "event-message");
+        message.append(element("span", "event-indicator " + type), element("span", "", text));
+        line.append(element("time", "event-time", time), message);
+        return line;
+    });
+    $("events").replaceChildren(...(nodes.length ? nodes : [
+        element("div", "empty-events", "No changes in the current sample window.")
+    ]));
+}
+
+function unavailable(state) {
+    setVip(null);
+    $("service").className = "service unknown";
+    $("summary").textContent = labels[state];
+    $("stream").className = "";
+    $("stream").textContent = state === "stale" ? "No live data" : "Retrying";
+    $("healthyCount").textContent = "VM states unknown";
+    $("members").replaceChildren(element("div", "loading",
+        state === "unauthorized" || state === "unconfigured"
+            ? "Check the application credential and restart the dashboard."
+            : "VM states unknown. Waiting for a fresh OpenStack response…"));
+    if (state === "stale") $("lastChecked").textContent = "Updates paused";
+}
+
+function render(rows) {
+    if (!Array.isArray(rows) || !rows.length) throw Error("Missing history");
+    samples = rows.slice(-60).map(row => {
+        if (row.source !== "openstack" || !Number.isFinite(Date.parse(row.checked_at)) ||
+            (row.state === "connected" ? !Array.isArray(row.servers) ||
+                !Number.isFinite(row.latency_ms) : !Object.hasOwn(labels, row.state))) {
+            throw Error("Unexpected inventory sample");
+        }
+        return {...row, time: clock(row.checked_at),
+            byId: new Map((row.servers || []).map(vm => [vm.id, vm]))};
+    });
+    const last = samples.at(-1);
+    renderEvents(samples);
     drawMainChart();
+    $("lastChecked").textContent = "Last attempt " + last.time;
+    if (last.state !== "connected") return unavailable(last.state);
+
+    const total = last.servers.length;
+    const active = last.servers.filter(vm => vm.status === "ACTIVE").length;
+    $("summary").textContent = "OpenStack connected";
+    $("service").className = "service online";
     $("stream").textContent = "Live";
     $("stream").className = "live";
-    $("lastChecked").textContent = "Last checked " + latest.time;
+    $("healthyCount").textContent = active + " of " + total + " ACTIVE";
+    setVip(last.demo_url);
+    $("members").replaceChildren(...(total ? last.servers.map(vm => card(vm, samples)) : [
+        element("div", "loading", "Connected · No instances in this OpenStack project.")
+    ]));
 }
 
 function setupCanvas(canvas) {
@@ -285,67 +215,18 @@ function drawLine(
 }
 
 
-/* =========================
-   Mini Charts
-========================= */
-
-function drawMiniCharts() {
-    latestMembers.forEach((member, index) => {
-        const canvas = $(`miniChart${index}`);
-        if (!canvas) return;
-        const { ctx, width, height } =
-            setupCanvas(canvas);
-        const values = samples
-            .slice(-20)
-            .map(sample => sample.values[index]);
-        const validValues = values.filter(
-            value => value !== null
-        );
-        const maxValue =
-            Math.max(1, ...validValues) * 1.2;
-        const color = member.ready
-            ? COLORS.green
-            : COLORS.red;
-        drawLine(
-            ctx,
-            values,
-            color,
-            4,
-            5,
-            width - 8,
-            height - 10,
-            maxValue
-        );
-        if (!member.ready) {
-            ctx.beginPath();
-            ctx.strokeStyle = COLORS.red;
-            ctx.setLineDash([5, 5]);
-            ctx.moveTo(width - 35, height / 2);
-            ctx.lineTo(width - 4, height / 2);
-            ctx.stroke();
-            ctx.setLineDash([]);
-        }
-    });
-
-}
-
-
-/* =========================
-   Main Response Chart
-========================= */
-
 function drawMainChart() {
     const canvas = $("responseChart");
     const { ctx, width, height } =
         setupCanvas(canvas);
     const range = Number($("chartRange").value);
     const currentSamples = samples.slice(-range);
-    $("caption").textContent = currentSamples.length + " checks · Failed checks leave gaps";
+    $("caption").textContent = currentSamples.length + " requests · Gaps indicate missing data";
     const padding = {
         top: 15,
         right: 15,
         bottom: 32,
-        left: 60
+        left: 78
     };
     const chartWidth =
         width - padding.left - padding.right;
@@ -355,7 +236,7 @@ function drawMainChart() {
         return;
     }
     const values = currentSamples
-        .flatMap(sample => sample.values)
+        .map(sample => sample.latency_ms)
         .filter(value => value !== null);
     const maxValue = Math.ceil(
         Math.max(1, ...values) * 1.2
@@ -410,65 +291,29 @@ function drawMainChart() {
             height - 10
         );
     }
-    // Web-01
-    drawLine(
-        ctx,
-        currentSamples.map(sample => sample.values[0]),
-        COLORS.blue,
-        padding.left,
-        padding.top,
-        chartWidth,
-        chartHeight,
-        maxValue
-    );
-    // Web-02
-    drawLine(
-        ctx,
-        currentSamples.map(sample => sample.values[1]),
-        COLORS.green,
-        padding.left,
-        padding.top,
-        chartWidth,
-        chartHeight,
-        maxValue
-    );
-
-}
-
-
-// Losing the monitor does not tell us that either web server stopped.
-function stale() {
-    clearTimeout(staleTimer);
-    latestMembers = [];
-    setDemoLink(null);
-    $("stream").textContent = "No live data";
-    $("stream").className = "";
-    $("service").className = "service unknown";
-    $("summary").textContent = "Status unknown";
-    $("healthyCount").textContent = "Monitoring unavailable";
-    $("members").innerHTML = '<div class="loading">Waiting for live monitoring data…</div>';
-    $("caption").textContent = "History paused until live data returns.";
+    drawLine(ctx, currentSamples.map(row => row.latency_ms), COLORS.blue,
+             padding.left, padding.top, chartWidth, chartHeight, maxValue);
 }
 
 const stream = new EventSource("/api/live");
+function stale() {
+    clearTimeout(timer);
+    unavailable("stale");
+    $("caption").textContent = "Historical data only · Stream interrupted";
+}
+stream.onerror = stale;
 stream.onmessage = event => {
     try {
-        renderFrame(JSON.parse(event.data));
-        clearTimeout(staleTimer);
-        staleTimer = setTimeout(stale, STALE_MS);
-    } catch (error) {
-        console.error("Invalid monitoring frame", error);
+        render(JSON.parse(event.data));
+        clearTimeout(timer);
+        timer = setTimeout(stale, 16000);
+    } catch {
         stale();
     }
 };
-stream.onerror = stale;
-staleTimer = setTimeout(stale, STALE_MS);
-
-$("chartRange").addEventListener("change", () => {
-    if (latestMembers.length) drawMainChart();
-});
-window.addEventListener("resize", () => {
-    if (!latestMembers.length) return;
-    drawMainChart();
-    drawMiniCharts();
-});
+timer = setTimeout(stale, 16000);
+function redraw() {
+    if (samples.length && $("stream").textContent !== "No live data") drawMainChart();
+}
+$("chartRange").addEventListener("change", redraw);
+window.addEventListener("resize", redraw);
