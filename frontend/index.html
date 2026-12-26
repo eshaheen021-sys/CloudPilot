@@ -1,16 +1,21 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CloudPilot | Instance health</title>
+<title>CloudPilot · Live monitor</title>
 <link rel="stylesheet" href="/style.css">
+<script defer src="/status.js"></script>
+</head>
+<body>
+<header><nav><strong><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5141cf"/><path d="M6 21 13 14 18 19 28 9M20 9H28V17M8 27H27" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/></svg>CloudPilot</strong><a href="/docs">API docs ↗</a><span id="stream" role="status">Connecting</span></nav></header>
 <main>
-  <header><strong>CloudPilot</strong><a href="/docs">API docs ↗</a></header>
-  <p class="label">DIRECT HTTP CHECKS</p>
-  <h1>Instance health</h1>
-  <p id="summary" role="status">Checking instances…</p>
-  <section id="members" aria-label="Demo instances"></section>
-  <footer>Checks run every 3 seconds while this page is open. Individual checks do not measure load balancer availability.</footer>
-</main>
-<script src="/status.js"></script>
-</html>
+<div class="heading"><div><h1>Instance health</h1><p id="summary">Waiting for the first check…</p></div><span id="clock"></span></div>
+<div id="members"></div>
+<div class="details">
+<section><div class="row"><h2>Response time</h2><select id="range" aria-label="Chart history"><option value="60">Last 60 checks</option><option value="30">Last 30 checks</option><option value="15">Last 15 checks</option></select></div>
+<div id="legend"></div><div id="chart"></div><p id="caption"></p></section>
+<section><div class="row"><h2>Recent events</h2><span id="count"></span></div><ol id="events"></ol></section>
+</div>
+<footer>Direct HTTP checks · Target interval 2s · History resets when the API restarts. Load balancer availability is measured separately.</footer>
+</main></body></html>

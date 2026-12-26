@@ -1,5 +1,11 @@
 # Local development
 
+## Live dashboard
+
+Open the dashboard once. The browser receives server-sent events from `/api/live`. Each API worker checks the two configured endpoints about every two seconds and keeps its last 60 samples in memory. The chart shows the last 15, 30 or 60 checks. Failed checks leave gaps. Recent events show transitions within the retained history. Reloading the page reconnects to the stream. Restarting the API clears its history.
+
+Keep proxy buffering disabled for this route. If no data arrives for 7.5 seconds, the page marks current health as unknown. Direct checks alone do not prove failover through Octavia.
+
 ## Docker Compose
 
 From the repository root with Docker running and Compose v2 installed, run:
