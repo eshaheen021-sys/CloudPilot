@@ -1,3 +1,4 @@
+"""The dashboard only observes the application credential's Nova project."""
 import asyncio
 import json
 import os
@@ -7,45 +8,65 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 
-import httpx
-from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.nova import router as nova_router
-from monitoring.probes import probe
+from backend import nova
 
-targets = {
-    "web-01": os.getenv("WEB_01_HEALTH_URL", "http://127.0.0.1:8001/health"),
-    "web-02": os.getenv("WEB_02_HEALTH_URL", "http://127.0.0.1:8002/health"),
-}
+INTERVAL = 5
+TIMEOUT = 8
+MAX_AGE = INTERVAL + TIMEOUT + 2
 
 
-async def sample(client):
-    members = await asyncio.gather(*(probe(client, name, url) for name, url in targets.items()))
-    result = {"checked_at": datetime.now(timezone.utc).isoformat(), "members": members}
-    # Only the public demo URL belongs in the browser, never internal probe URLs.
-    if demo_url := os.getenv("DEMO_URL"):
-        result["demo_url"] = demo_url
-    return result
+def snapshot(state, servers=None, duration=None):
+    return {
+        "source": "openstack",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "state": state,
+        "servers": servers,
+        "latency_ms": duration,
+        "demo_url": os.getenv("DEMO_URL") or None,
+    }
 
 
 async def monitor(state):
-    # One probe loop per API worker, independent of the number of browsers.
-    async with httpx.AsyncClient(timeout=1.5, trust_env=False) as client:
+    # Never queue additional SDK requests while a previous call is still blocked.
+    pending = None
+    try:
         while True:
-            start = monotonic()
+            started = monotonic()
+            # Discard late results. Only a fresh request may clear an outage.
+            if pending is not None and pending.done():
+                await asyncio.gather(pending, return_exceptions=True)
+                pending = None
+            row = snapshot("disconnected")
             try:
-                snapshot = await asyncio.wait_for(sample(client), timeout=3)
+                if pending is None:
+                    pending = asyncio.create_task(asyncio.to_thread(nova.servers))
+                    result = await asyncio.wait_for(asyncio.shield(pending), TIMEOUT)
+                    elapsed = round((monotonic() - started) * 1000)
+                    row = snapshot("connected", result["servers"], elapsed)
+            except HTTPException as exc:
+                if exc.status_code == 502:
+                    row = snapshot("unauthorized")
+                elif exc.detail == "OpenStack credentials not configured":
+                    row = snapshot("unconfigured")
+                else:
+                    row = snapshot("disconnected")
             except asyncio.TimeoutError:
-                await asyncio.sleep(1)
-                continue
+                row = snapshot("disconnected")
             async with state.changed:
-                state.history.append(snapshot)
+                state.history.append(row)
+                state.updated = monotonic()
                 state.version += 1
                 state.frame = "retry: 1500\ndata: " + json.dumps(list(state.history)) + "\n\n"
                 state.changed.notify_all()
-            await asyncio.sleep(max(0.1, 2 - (monotonic() - start)))
+            await asyncio.sleep(max(0.5, INTERVAL - (monotonic() - started)))
+    finally:
+        if pending is not None:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
 
 
 @asynccontextmanager
@@ -53,6 +74,7 @@ async def lifespan(app):
     state = app.state
     state.history = deque(maxlen=60)
     state.version = 0
+    state.updated = 0
     state.changed = asyncio.Condition()
     task = asyncio.create_task(monitor(state))
     try:
@@ -64,19 +86,26 @@ async def lifespan(app):
 
 
 app = FastAPI(title="CloudPilot", lifespan=lifespan)
-app.include_router(nova_router)
+app.include_router(nova.router)
 
 
 @app.get("/api/status")
-async def status():
-    async with httpx.AsyncClient(timeout=1.5, trust_env=False) as client:
-        return await sample(client)
+async def status(request: Request):
+    state = request.app.state
+    if not state.history:
+        row = snapshot("connecting")
+    elif monotonic() - state.updated > MAX_AGE:
+        row = snapshot("disconnected")
+    else:
+        row = state.history[-1]
+    return JSONResponse(row, status_code=200 if row["state"] == "connected" else 503,
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/live", response_class=StreamingResponse)
-async def live():
+async def live(request: Request):
     async def frames():
-        state = app.state
+        state = request.app.state
         seen = 0
         while True:
             async with state.changed:
@@ -85,7 +114,7 @@ async def live():
             yield frame
 
     return StreamingResponse(frames(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend", html=True))

@@ -32,20 +32,11 @@ The script builds the same Dockerfile, starts one unprivileged application conta
 
 Check that both members are online. Request the VIP repeatedly and record the instance names. Stop one test container with `docker stop cloudpilot-member`, keep probing the VIP and record any failures. Restart with `docker start cloudpilot-member` and verify that traffic returns. Repeat with a VM outage for CP-14.
 
-## Separate monitoring host
+## Dashboard host
 
-On a machine with private network access to both members, build the image from the same checkout. Replace the private addresses below.
-
-```sh
-docker build -t cloudpilot:lab .
-docker run -d --name cloudpilot-dashboard --restart unless-stopped \
-  --health-cmd="python -c 'from urllib.request import urlopen; urlopen(\"http://127.0.0.1:8000/openapi.json\", timeout=2)'" \
-  -p 127.0.0.1:8000:8000 \
-  -e WEB_01_HEALTH_URL=http://10.0.0.11:8001/health \
-  -e WEB_02_HEALTH_URL=http://10.0.0.12:8001/health \
-  cloudpilot:lab backend.main:app --host 0.0.0.0 --port 8000
-```
-
-Access the dashboard locally or via an SSH tunnel. The dashboard checks individual members. Test client-visible availability through the VIP separately. A single physical compute host remains a shared point of failure. Octavia redundancy depends on the provider and topology selected for CP-13.
-
-The [local Compose setup](../docs/local-demo.md) runs all three containers on one machine and does not create OpenStack resources.
+Run the [Nova dashboard](../docs/local-demo.md) on a machine that can reach Keystone
+and the Nova endpoint in its service catalog. Keep the dashboard running independently
+of the OpenStack host so it can report an outage. Set DEMO_URL to the reachable
+Octavia VIP if available. Set DASHBOARD_URL on each demo VM to the browser-facing
+dashboard URL. Check HTTP availability through the VIP separately. A single physical
+compute host remains a shared failure point.
