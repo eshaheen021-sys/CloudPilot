@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!requirements.txt
+!backend/
+!backend/*.py
+!demo/
+!demo/*.py
+!monitoring/
+!monitoring/*.py
+!frontend/
+!frontend/*.html
+!frontend/*.css
+!frontend/*.js
