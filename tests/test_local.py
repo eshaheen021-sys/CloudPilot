@@ -35,7 +35,18 @@ class LocalTest(unittest.TestCase):
                             pass
                         time.sleep(0.25)
                     self.assertEqual(actual, expected)
-                    print("Readiness:", actual, flush=True)
+                    with client.open("http://127.0.0.1:8000/api/live", timeout=6) as feed:
+                        self.assertEqual(feed.headers.get_content_type(), "text/event-stream")
+                        for line in feed:
+                            if not line.startswith(b"data: "):
+                                continue
+                            history = json.loads(line[6:])
+                            states = [m["ready"] for m in history[-1]["members"]]
+                            if states == expected or time.monotonic() >= deadline:
+                                break
+                        self.assertEqual(states, expected)
+                        self.assertLessEqual(len(history), 60)
+                    print("Stream and snapshot readiness:", actual, flush=True)
                     if step < 2:
                         launcher.stdin.write("1\n")
                         launcher.stdin.flush()
