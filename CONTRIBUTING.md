@@ -2,7 +2,7 @@
 
 ## Run the dashboard before changing code
 
-Follow the [OpenStack setup guide](docs/local-demo.md). The live dashboard requires access to Keystone and Nova. Use a separate preview checkout to test CP-05 while working on another branch. Each teammate keeps a personal reader credential in the ignored `.env` file. Never distribute a shared secret.
+Follow the [OpenStack setup guide](docs/local-demo.md). The live dashboard requires access to Keystone and Nova. Use a separate checkout of `develop` to test the integrated lab. See the [team setup guide](SETUP-AR.md). Each teammate keeps a personal reader credential in the ignored `.env` file. Never distribute a shared secret.
 
 ## Check out your first branch
 

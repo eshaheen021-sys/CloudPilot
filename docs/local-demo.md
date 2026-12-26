@@ -32,16 +32,16 @@ On Linux use `curl -fsS http://192.168.56.10/identity/v3`. A v3 response confirm
 
 Alternatively, in a shell already authenticated to the correct OpenStack project with reader access, run `openstack application credential create --role reader cloudpilot-emad` with your own unique name. Its output contains the secret. Never paste it into a team chat, issue or screenshot.
 
-## 2. Get the CP-05 preview
+## 2. Get the integrated dashboard
 
-Use a separate folder for the preview if your existing checkout contains ongoing work. Run these commands from the parent folder in PowerShell or a Linux terminal.
+Use a separate folder for the dashboard if your existing checkout contains ongoing work. Run these commands from the parent folder in PowerShell or a Linux terminal.
 
 ```sh
-git clone --branch feat/cp-05-nova https://github.com/mohamadsaid79/CloudPilot.git CloudPilot-preview
-cd CloudPilot-preview
+git clone --branch develop https://github.com/mohamadsaid79/CloudPilot.git CloudPilot
+cd CloudPilot
 ```
 
-Already on the preview branch? In that folder, run `git status` and confirm the branch is `feat/cp-05-nova` and your work is saved. Then run `git pull --ff-only origin feat/cp-05-nova`. Keep your changes on your own [task branch](../CONTRIBUTING.md).
+Already on the develop branch? In that folder, run `git status` and confirm the branch is `develop` and your work is saved. Then run `git pull --ff-only origin develop`. Keep your changes on your own [task branch](../CONTRIBUTING.md).
 
 ## 3. Save your settings once
 
@@ -74,7 +74,7 @@ The file stores plaintext secrets. Keep it private. Run `git check-ignore .env` 
 
 ## 4. Start one dashboard
 
-Choose one method. Stop any older dashboard first. The preview uses port **8080**.
+Choose one method. Stop any older dashboard first. The dashboard uses port **8080**.
 
 ### Windows with Python 3.12
 
