@@ -1,14 +1,82 @@
-# OpenStack dashboard
+# Run CloudPilot with OpenStack
 
-The UI can run on Windows while the only inventory source is the OpenStack project
-attached to the application credential. No sample servers start, including when
-the cloud is offline. The old run_local.py command now launches the same dashboard.
+**Every teammate needs access to a running OpenStack project for live data.** You can run the UI locally. The only source of VM data is Nova. Neither the Python launcher nor Docker Compose installs OpenStack or creates VMs.
 
-## Windows PowerShell
+## 1. Choose your OpenStack project
 
-From the project root, with Python 3.12 installed, stop the old launcher with q.
-If the previous Compose services are still running, stop those project containers
-before switching branches. Do not run the Python and Compose dashboards together.
+| Setup | What to do | What you will see |
+|---|---|---|
+| Shared team lab | Connect to the approved network or VPN. Ask Omar for the project name and Keystone v3 URL. Use your own account in that project. | All teammates can compare the same instance IDs. |
+| Personal lab | Start your OpenStack host, including the Ubuntu Server VM if you use DevStack in VirtualBox. Use your own project and endpoint. | Only the instances in your project. |
+| No cloud access yet | Install dependencies and run the offline tests at the end of this guide. | Live inventory requires OpenStack access. |
+
+The VirtualBox host-only example `192.168.56.10` works from the computer hosting that lab. Sharing Wi-Fi alone does not make it reachable by teammates. For a shared lab, the operator must make both Keystone and the Nova endpoint advertised in the service catalog reachable from each client. Use HTTPS outside the isolated lab. Keep DevStack private.
+
+### Check access before installing CloudPilot
+
+Open Horizon, select the correct project and look under **Project → Compute → Instances**. Record one VM name and ID for comparison. An empty project is valid. Ask the lab operator to create a test VM if you need to see a card.
+
+From the computer that will run CloudPilot, test the Keystone URL. Replace the example with your actual URL.
+
+```powershell
+Invoke-RestMethod 'http://192.168.56.10/identity/v3' | Select-Object -ExpandProperty version
+```
+
+On Linux use `curl -fsS http://192.168.56.10/identity/v3`. A v3 response confirms access to Keystone. The VM list in step 5 checks authentication and Nova access.
+
+### Create your personal application credential
+
+1. Select the intended project in Horizon. Open **Identity → Application Credentials → Create Application Credential**.
+2. Give it a unique name such as `cloudpilot-emad`. Select only the `reader` role and set an expiry that covers the demo. If the role is unavailable, ask the operator to grant you project reader access.
+3. Save the **ID** and **Secret** privately when shown. Use the application credential ID, not your account password or project ID. If you lose the secret, create a replacement and revoke the old credential.
+
+Alternatively, in a shell already authenticated to the correct OpenStack project with reader access, run `openstack application credential create --role reader cloudpilot-emad` with your own unique name. Its output contains the secret. Never paste it into a team chat, issue or screenshot.
+
+## 2. Get the CP-05 preview
+
+Use a separate folder for the preview if your existing checkout contains ongoing work. Run these commands from the parent folder in PowerShell or a Linux terminal.
+
+```sh
+git clone --branch feat/cp-05-nova https://github.com/mohamadsaid79/CloudPilot.git CloudPilot-preview
+cd CloudPilot-preview
+```
+
+Already on the preview branch? In that folder, run `git status` and confirm the branch is `feat/cp-05-nova` and your work is saved. Then run `git pull --ff-only origin feat/cp-05-nova`. Keep your changes on your own [task branch](../CONTRIBUTING.md).
+
+## 3. Save your settings once
+
+Run commands from the folder containing `requirements.txt`. Each teammate creates a separate `.env` on their computer. Keep any existing file.
+
+**Windows PowerShell**
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+**Linux**
+
+```sh
+test -f .env || cp .env.example .env
+chmod 600 .env
+nano .env
+```
+
+Replace the example URL and both placeholders. Save as UTF-8 with the exact filename `.env`.
+
+```dotenv
+OS_AUTH_URL=http://192.168.56.10/identity/v3
+OS_APPLICATION_CREDENTIAL_ID='YOUR_APPLICATION_CREDENTIAL_ID'
+OS_APPLICATION_CREDENTIAL_SECRET='YOUR_APPLICATION_CREDENTIAL_SECRET'
+```
+
+The file stores plaintext secrets. Keep it private. Run `git check-ignore .env` and expect `.env`. Never commit it or put real credentials in `.env.example`. Existing nonempty shell variables take priority. Restart the launcher after changing credentials.
+
+## 4. Start one dashboard
+
+Choose one method. Stop any older dashboard first. The preview uses port **8080**.
+
+### Windows with Python 3.12
 
 ```powershell
 py -3.12 -m venv .venv
@@ -16,32 +84,37 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m backend.run_nova
 ```
 
-Use your Keystone v3 URL, application credential ID and secret for a project
-reader. The default URL is for the isolated VirtualBox lab. Use HTTPS outside
-that lab. The secret prompt hides input. Keep secrets out of Git and screenshots.
+### Linux with Python 3.12 and venv
 
-## Remember credentials locally
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m backend.run_nova
+```
 
-Copy `.env.example` to `.env` in the project root once, keeping any existing
-file. Fill in the two empty values between the single quotes. Save as UTF-8
-and restart the launcher. Nonempty shell variables take priority. The launcher
-prompts for missing values only. Compose also reads the root `.env` file.
-This file stores plaintext secrets. Keep it private and never force-add it to Git.
+For subsequent starts, run just the last command. Repeat the install command after dependencies change. The launcher prompts only for missing settings. Press Ctrl+C to stop it. The legacy `run_local.py` starts this same OpenStack dashboard.
 
-## Linux and Docker
+### Docker Compose on Windows or Linux
 
-In a Python virtual environment run `python -m pip install -r requirements.txt`
-then `python -m backend.run_nova`. For Compose export OS_AUTH_URL,
-OS_APPLICATION_CREDENTIAL_ID and OS_APPLICATION_CREDENTIAL_SECRET securely
-in the shell, then run `docker compose up -d --build`. Only the dashboard starts.
-To set a public Octavia link, export DEMO_URL and use
-`docker compose -f compose.yaml -f compose.links.yaml up -d --build`.
-Never include credentials in the public link. Keep the UI bound to loopback.
+With Docker running and access to the lab from the container network, run `docker compose up -d --build`. Compose reads the root `.env`. View logs with `docker compose logs --tail 50 dashboard` and stop with `docker compose down`. Python on the host is optional for this method.
 
-## Verify
+For the optional application link, set `DEMO_URL` to the reachable Octavia URL and run `docker compose -f compose.yaml -f compose.links.yaml up -d --build`. Keep credentials out of the URL.
 
-Open http://127.0.0.1:8080 and compare the VM IDs, names and states in
-/api/openstack/servers with openstack server list for the same project.
+## 5. Verify live data
+
+1. Open [CloudPilot](http://127.0.0.1:8080) on your own computer. Keep the launcher running. The browser address points to your UI.
+2. Open [Nova inventory](http://127.0.0.1:8080/api/openstack/servers) and compare the IDs and states with Horizon or `openstack server list` in the same project.
+3. For a coordinated test, have the operator stop a designated test instance. After Nova reports `SHUTOFF`, verify that the card changes. Ask the operator to restart it and confirm `ACTIVE`. Reader credentials cannot stop VMs.
+4. Check your [team assignment](../README.md#team-checklist). Use the [two-instance lab procedure](../infra/README.md) for HTTP failover and Telegram timing.
+
+| Observation | Next check |
+|---|---|
+| Credentials missing or repeated prompts | Check the filename, all three settings, and whether you installed the current requirements. |
+| Credentials rejected | Verify the ID and secret belong together, the credential is valid and the project permits listing servers. |
+| OpenStack disconnected | Check the host, network, Keystone URL and Nova catalog endpoint. VM states are unknown. The dashboard retries automatically. |
+| Connected with zero instances | Check the selected project in Horizon. A successful empty result is valid. |
+| API works but UI stops updating | Check [status](http://127.0.0.1:8080/api/status) and the browser's connection to `/api/live`. |
+
 The dashboard and /api/status use one Nova inventory loop per worker, normally
 every five seconds. /api/live streams the last 60 samples. Refresh retains this
 window until the API restarts. The chart measures the inventory request including
@@ -54,4 +127,6 @@ clears the cards after 16 seconds. The monitor retries on its own. Reconfigure
 credentials and restart if access is denied. Existing history is never treated
 as current data. Use a separate VIP test to measure application availability.
 
-Run offline tests with `python -m unittest discover -s tests -v`.
+## Offline tests
+
+After installing Python dependencies, run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` on Windows or `.venv/bin/python -m unittest discover -s tests -v` on Linux. These tests use isolated fixtures and cannot verify your actual cloud connection.

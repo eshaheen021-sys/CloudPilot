@@ -1,30 +1,37 @@
 # CloudPilot
 
-CloudPilot tests how a web application running on two OpenStack instances responds to failure. The team monitors one endpoint while stopping and restarting an instance, records failed requests and measures how quickly Telegram alerts arrive.
+**OpenStack access is required for live data.** CloudPilot shows the virtual machines in your OpenStack project. Each teammate runs a dashboard on their own computer. The dashboard authenticates with Keystone and reads instance details from Nova every five seconds. It never starts sample servers or substitutes demo data during outages.
+
+**[Set up your dashboard on Windows or Linux](docs/local-demo.md)** · [OpenStack deployment](infra/README.md) · [Contributing](CONTRIBUTING.md) · [Tasks](https://github.com/mohamadsaid79/CloudPilot/issues) · [Pull requests](https://github.com/mohamadsaid79/CloudPilot/pulls)
+
+## What each teammate needs
+
+- **Cloud access.** Use your own running OpenStack lab or connect to the team's shared project over an approved private network. A shared project lets all four teammates see the same VMs. Each person needs their own reader application credential.
+- **A dashboard runtime.** Choose Git and Python 3.12, or Git and Docker Compose. Both options require reachable Keystone and Nova endpoints. Installing Docker alone does not provide OpenStack.
+- **The right checkout.** For the CP-05 preview, use `feat/cp-05-nova`. Keep your task branch separate. The [setup guide](docs/local-demo.md) includes a fresh clone and update commands.
+
+> The example `192.168.56.10` belongs to one VirtualBox host-only lab. Copying that address to another laptop does not connect it to the lab. Ask Omar for the shared endpoint or use your own lab address.
+
+## What the dashboard tells us
+
+Open [the dashboard](http://127.0.0.1:8080) after setup. If Nova returns `ACTIVE`, the VM is running. If Nova returns `SHUTOFF`, the VM is stopped. When OpenStack becomes unreachable, CloudPilot clears the current cards and marks VM states unknown. The chart measures Nova inventory request time.
+
+## How we will test high availability
+
+The team will deploy the same web application on two Nova instances behind an Octavia load balancer. During a controlled outage, we will keep requesting the load balancer address, record failures and measure Telegram alert delivery. A VM can be `ACTIVE` while its web application is down. Use the [HTTP test procedure](infra/README.md) to verify traffic continues.
 
 [CP-01](https://github.com/mohamadsaid79/CloudPilot/issues/1) tracks whether the project also requires a redundant OpenStack control plane.
 
-[All tasks](https://github.com/mohamadsaid79/CloudPilot/issues?q=is%3Aissue+sort%3Acreated-asc) · [Contribution guide](CONTRIBUTING.md) · [Pull requests](https://github.com/mohamadsaid79/CloudPilot/pulls)
+## Team checklist
 
-## OpenStack dashboard
+| Owner | First check after setup | Working area |
+|---|---|---|
+| Mohamad | Compare the IDs and states at `/api/openstack/servers` with the same project in Horizon. | `backend/`, [HA scope](https://github.com/mohamadsaid79/CloudPilot/issues/1) |
+| Emad | Check that the cards match the API and clear on disconnect. Test the web application's health endpoint separately. | `frontend/`, [demo](https://github.com/mohamadsaid79/CloudPilot/issues/2) |
+| Omar | Verify each teammate can reach Keystone and Nova. Prepare two instances and the load balancer for the HA test. | [Infrastructure](https://github.com/mohamadsaid79/CloudPilot/issues/3) |
+| Waleed | Record the timing of a controlled service failure and its Telegram alert once monitoring is configured. | [Monitoring](https://github.com/mohamadsaid79/CloudPilot/issues/4) |
 
-Install the requirements and run `python -m backend.run_nova` from the repository root.
-Open http://127.0.0.1:8080. The dashboard lists Nova instances in the credential's
-project. Only OpenStack supplies data. The VM power state does not establish HTTP
-availability or Octavia failover.
-
-[Setup and troubleshooting](docs/local-demo.md) · [OpenStack lab notes](infra/README.md)
-
-## Start here
-
-| Owner | First task | Starting branch | Suggested directory |
-|---|---|---|---|
-| Mohamad | [Confirm and document the HA scope](https://github.com/mohamadsaid79/CloudPilot/issues/1) | [`docs/cp-01-ha-scope`](https://github.com/mohamadsaid79/CloudPilot/tree/docs/cp-01-ha-scope) | `docs/` |
-| Emad | [Build the demo page and health endpoint](https://github.com/mohamadsaid79/CloudPilot/issues/2) | [`feat/cp-02-demo-health`](https://github.com/mohamadsaid79/CloudPilot/tree/feat/cp-02-demo-health) | `demo/` |
-| Omar | [Check OpenStack and boot a VM](https://github.com/mohamadsaid79/CloudPilot/issues/3) | [`infra/cp-03-openstack`](https://github.com/mohamadsaid79/CloudPilot/tree/infra/cp-03-openstack) | `infra/` |
-| Waleed | [Test Telegram alerts](https://github.com/mohamadsaid79/CloudPilot/issues/4) | [`feat/cp-04-telegram`](https://github.com/mohamadsaid79/CloudPilot/tree/feat/cp-04-telegram) | `monitoring/` |
-
-For each subsequent task, create a new branch from the latest `develop`. You can delete task branches after merging them. Mohamad handles API integration in `backend/` and Emad builds the dashboard in `frontend/`.
+Use the [contribution workflow](CONTRIBUTING.md) for task branches and pull requests into `develop`.
 
 ## Schedule
 
