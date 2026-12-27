@@ -30,16 +30,13 @@ class BootTest(unittest.TestCase):
             start.restore(self.guests[:1])
             nova.assert_called_once_with("start","1")
 
-    def test_private_gateway(self):
+    def test_guest_enrollment(self):
         config = "    bind 192.168.56.10:9000\n    server web-01 172.24.4.127:8001 check\n    server web-02 172.24.4.18:8001 check"
         rows = ['{"name":"cloudpilot-web-01","id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","addresses":{"private":["172.24.4.127"]}}',
                 '{"name":"cloudpilot-web-02","id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","addresses":"private=172.24.4.18"}']
         with patch.object(enroll,"command",side_effect=rows):
-            host, guests, cfg = enroll.discover(config,"192.168.56.1")
-            self.assertEqual(host,"192.168.56.10")
+            guests = enroll.discover(config)
             self.assertEqual(len(guests),2)
-            self.assertEqual(cfg.count("reject unless { src 192.168.56.1/32"),3)
-            self.assertNotIn("9101",cfg)
         with patch.object(enroll,"command",return_value=rows[0]):
             with self.assertRaises(ValueError):
-                enroll.discover(config.replace(".127:",".100:"),"192.168.56.1")
+                enroll.discover(config.replace(".127:",".100:"))

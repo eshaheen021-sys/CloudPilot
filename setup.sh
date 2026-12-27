@@ -65,7 +65,7 @@ from urllib.parse import urlsplit
 parser = argparse.ArgumentParser(
     prog="bash setup.sh",
     description="Provision CloudPilot on an existing Ubuntu OpenStack lab.",
-    epilog="Use --dashboard for a local dashboard. On an existing DevStack lab use --autostart or --disable-autostart.",
+    epilog="Use --dashboard for a local dashboard. Use --autostart or --disable-autostart for Nova guests only.",
 )
 parser.add_argument("--metrics", action="store_true", help="enable read-only loopback statistics on the existing managed proxy only")
 parser.add_argument("--check", action="store_true", help="inspect only, no provisioning")
