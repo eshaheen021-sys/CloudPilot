@@ -127,6 +127,14 @@ clears the cards after 16 seconds. The monitor retries on its own. Reconfigure
 credentials and restart if access is denied. Existing history is never treated
 as current data. Use a separate VIP test to measure application availability.
 
+## Local simulation
+
+Run python simulation.py with the project dependencies installed.
+Set CLOUDPILOT_SIM_ENV to a private dotenv file or use the project .env.
+Set CLOUDPILOT_ADMIN_TOKEN to a random secret of at least 32 characters.
+Never commit the file. Use 1 or 2 to toggle a server and q to quit.
+This simulates failover locally without provisioning OpenStack.
+
 ## Offline tests
 
 After installing Python dependencies, run `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` on Windows or `.venv/bin/python -m unittest discover -s tests -v` on Linux. These tests use isolated fixtures and cannot verify your actual cloud connection.

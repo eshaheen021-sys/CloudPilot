@@ -142,7 +142,10 @@ async def live(request: Request):
 
 @app.get("/api/traffic")
 async def traffic(request: Request):
-    return JSONResponse(request.app.state.traffic.report(), headers={"Cache-Control": "no-store"})
+    report = request.app.state.traffic.report()
+    if os.getenv("CLOUDPILOT_SIMULATION") == "1":
+        report["simulation"] = True
+    return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend", html=True))

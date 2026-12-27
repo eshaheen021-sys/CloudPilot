@@ -566,7 +566,7 @@ function showLocalLab() {
         window.location.search
     ).get("local");
 
-    if (localMode !== "1") return;
+    if (!feed?.simulation && localMode !== "1") return;
 
     $("proxyLabel").textContent = signal()
         ? "Local simulation"

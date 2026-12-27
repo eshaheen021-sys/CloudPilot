@@ -2,6 +2,7 @@
 from collections import deque
 from pathlib import Path
 from time import monotonic
+import os
 import secrets
 
 from dotenv import dotenv_values
@@ -20,6 +21,10 @@ _failures = deque()
 
 
 def config():
+    if os.getenv("CLOUDPILOT_SIMULATION") == "1":
+        path = ROOT / Path(os.getenv("CLOUDPILOT_SIM_ENV") or ".env").expanduser()
+        values = dotenv_values(path, encoding="utf-8-sig", interpolate=False)
+        return {"CLOUDPILOT_ADMIN_TOKEN": values.get("CLOUDPILOT_ADMIN_TOKEN")}
     return dotenv_values(ROOT / ".env", encoding="utf-8-sig", interpolate=False)
 
 

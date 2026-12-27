@@ -9,6 +9,9 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from dotenv import dotenv_values
+
+ROOT = Path(__file__).resolve().parent
 
 from fastapi import FastAPI, Response
 
@@ -88,7 +91,7 @@ def start(port, module, **extra):
             "warning"
         ],
 
-        env=env,
+        env=env, cwd=ROOT,
 
         stdin=subprocess.DEVNULL
     )
@@ -367,13 +370,16 @@ def traffic():
 # Validate Project
 # ============================
 
-if not Path("demo/main.py").exists():
+if not (ROOT / "demo/main.py").is_file():
 
     sys.exit("CloudPilot demo not found")
 
-if not Path("D:/work/xampp/private/cloudpilot.env").exists():
-
-    sys.exit("Missing .env file")
+env_file = ROOT / Path(os.getenv("CLOUDPILOT_SIM_ENV") or ".env").expanduser()
+if not env_file.is_file():
+    sys.exit("Check CLOUDPILOT_SIM_ENV or project .env")
+values = dotenv_values(env_file, encoding="utf-8-sig", interpolate=False)
+if len(values.get("CLOUDPILOT_ADMIN_TOKEN") or "") < 32:
+    sys.exit("Admin token must be at least 32 characters")
 
 
 # Check available ports
@@ -382,6 +388,8 @@ for port in ports + [8080, 9000, 9101]:
 
     with socket.socket() as s:
 
+        if os.name == "posix":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((host, port))
 
 
@@ -456,6 +464,8 @@ try:
         "backend.main",
 
         CLOUDPILOT_LAB="1",
+        CLOUDPILOT_SIMULATION="1",
+        CLOUDPILOT_SIM_ENV=str(env_file),
 
         DEMO_URL=base + "9000/"
 
@@ -474,7 +484,7 @@ try:
 
 
     print()
-    print("Dashboard : http://127.0.0.1:8080")
+    print("Dashboard : http://127.0.0.1:8080/api/dashboard?local=1#overview")
     print("Demo      : http://127.0.0.1:9000")
     print("Web-01    : http://127.0.0.1:9001")
     print("Web-02    : http://127.0.0.1:9002")
