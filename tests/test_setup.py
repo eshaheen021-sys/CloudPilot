@@ -181,6 +181,114 @@ class InstallerTest(unittest.TestCase):
     def install(self, argv, **kwargs):
         self.assertEqual(argv[:2], ["sudo", "apt-get"])
 
+    def prepare_tuning(self):
+        self.deploy()
+        ns = self.env
+        tuned = ns["cfg"].read_text()
+        self.assertEqual(tuned.count("check inter 2s fall 2 rise 2"), 2)
+        self.assertIn("bind 127.0.0.1:9101", tuned)
+        self.assertEqual(tuned.count("option redispatch 1"), 1)
+        self.assertIn("retry-on conn-failure empty-response response-timeout 502 503 504", tuned)
+        self.assertIn("http-request disable-l7-retry unless METH_GET or METH_HEAD", tuned)
+        original = tuned.replace(ns["RETRY_POLICY"], "").replace("inter 2s fall 2", "inter 3s fall 3")
+        ns["cfg"].write_text(original)
+        self.writes.clear()
+        self.restarts = 0
+
+        def proxy_only(*cmd):
+            if cmd[0] == "/usr/sbin/haproxy":
+                return self.command(*cmd)
+            self.assertIn(cmd, [
+                ("sudo", "systemctl", action, ns["lb_unit"].name)
+                for action in ("restart", "is-active")
+            ])
+            if cmd[2] == "restart":
+                self.restarts += 1
+            return ""
+
+        ns["run"] = proxy_only
+        return original, tuned
+
+    def tune(self, *options):
+        args = self.env["args"]
+        args.restore_haproxy = "--restore-haproxy" in options
+        args.tune_haproxy = "--tune-haproxy" in options
+        args.check = "--check" in options
+        with patch.object(sys, "argv", ["setup", *options]):
+            self.env["main"]()
+
+    def test_tune_preview_apply_rerun_restore(self):
+        original, tuned = self.prepare_tuning()
+        self.tune("--tune-haproxy", "--check")
+        self.assertFalse(self.writes)
+        self.assertEqual(self.restarts, 0)
+        self.tune("--tune-haproxy")
+        self.assertEqual(self.env["cfg"].read_text(), tuned)
+        self.tune("--tune-haproxy")
+        self.assertEqual(self.restarts, 1)
+        self.assertEqual(self.writes, ["cfg.before-tuning", "cfg"])
+        self.assertEqual((self.root / "cfg.before-tuning").read_text(), original)
+        self.tune("--restore-haproxy")
+        self.assertEqual(self.env["cfg"].read_text(), original)
+        self.assertEqual(self.restarts, 2)
+
+    def test_existing_retry_policy_with_blank_lines_is_preserved(self):
+        _, tuned = self.prepare_tuning()
+        manual = tuned.replace("    timeout connect 500ms", "\n  timeout connect 500ms  # lab")
+        self.env["cfg"].write_text(manual)
+        self.tune("--tune-haproxy")
+        self.assertFalse(self.writes)
+        self.assertEqual(self.restarts, 0)
+
+    def test_conflicting_retries_are_rejected(self):
+        _, tuned = self.prepare_tuning()
+        self.env["cfg"].write_text(tuned.replace("retries 1", "retries 3"))
+        with self.assertRaises(SystemExit):
+            self.tune("--tune-haproxy")
+        self.assertFalse(self.writes)
+
+    def test_restore_legacy_health_only_backup(self):
+        original, _ = self.prepare_tuning()
+        (self.root / "cfg.before-tuning").write_text(original)
+        self.env["cfg"].write_text(original.replace("inter 3s fall 3", "inter 2s fall 2"))
+        self.tune("--restore-haproxy")
+        self.assertEqual(self.env["cfg"].read_text(), original)
+
+    def test_tuning_skips_unhealthy_pool(self):
+        self.prepare_tuning()
+        self.healthy = False
+        with self.assertRaises(SystemExit):
+            self.tune("--tune-haproxy")
+        self.assertFalse(self.writes)
+        self.assertEqual(self.restarts, 0)
+
+    def test_tuning_rolls_back_if_one_member_disappears(self):
+        original, _ = self.prepare_tuning()
+        self.env["health"] = lambda ip, port: "web-01" if self.restarts else self.health(ip, port)
+        with self.assertRaises(SystemExit):
+            self.tune("--tune-haproxy")
+        self.assertEqual(self.env["cfg"].read_text(), original)
+        self.assertEqual(self.restarts, 2)
+
+    def test_tuning_rejects_custom_config_and_unrelated_options(self):
+        original, _ = self.prepare_tuning()
+        with self.assertRaises(SystemExit):
+            self.tune("--tune-haproxy", "--count", "2")
+        self.env["cfg"].write_text(original.replace("web-02", "custom"))
+        with self.assertRaises(SystemExit):
+            self.tune("--tune-haproxy")
+        self.assertFalse(self.writes)
+
+    def test_restore_rejects_later_address_changes(self):
+        _, tuned = self.prepare_tuning()
+        self.tune("--tune-haproxy")
+        changed = tuned.replace(":9000", ":8080")
+        self.env["cfg"].write_text(changed)
+        with self.assertRaises(SystemExit):
+            self.tune("--restore-haproxy")
+        self.assertEqual(self.env["cfg"].read_text(), changed)
+        self.assertEqual(self.restarts, 1)
+
     def test_two_nodes_and_rerun(self):
         self.deploy()
         self.assertEqual([len(x) for x in (self.servers, self.fips, self.rules)], [2, 2, 3])

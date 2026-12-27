@@ -834,3 +834,74 @@ footer {
   font-size: 12px;
   pointer-events: none;
 }
+.vm-actions { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+.vm-actions button { color:var(--blue); background:var(--hover); }
+.vm-actions button[data-action=stop] { color:var(--red); }
+.vm-actions button[data-action=start] { color:var(--mint); }
+.vm-actions button:disabled { opacity:.55; cursor:wait; }
+.cp-notice { position:fixed; bottom:24px; right:24px; z-index:500; max-width:min(90vw,440px);
+  background:var(--panel); padding:16px 22px; border:1px solid var(--blue);
+  box-shadow:0 8px 30px #0003; border-radius:12px; }
+body.cp-login { display:grid; min-height:100dvh; place-items:center; padding:20px;
+  background:radial-gradient(ellipse at top,var(--tint),transparent 65%),var(--bg); }
+.cp-login form { width:min(408px,90vw); padding:clamp(24px,5vw,38px); background:var(--panel);
+  border:1px solid var(--border); border-radius:20px; box-shadow:0 16px 65px #0002; }
+.cp-login .brand { display:flex; align-items:center; padding:0; margin:0 0 30px; }
+.cp-login h1 { margin:0 0 8px; font-size:28px; }
+.cp-login p,.cp-login small { color:var(--muted); line-height:1.55; }
+.cp-login label { display:block; font-weight:600; margin:24px 0 8px; }
+.cp-login input,.cp-login button { width:100%; padding:13px; border-radius:9px; }
+.cp-login input { background:var(--bg); border:1px solid var(--border); color:var(--text); font:inherit; }
+.cp-login input:focus { outline:2px solid var(--blue); }
+.cp-login button { justify-content:center; margin-top:17px; }
+.cp-login [role=alert] { color:var(--red); margin-top:12px; }
+.cp-login small { display:block; margin-top:18px; text-align:center; }
+
+.instance-tools,.instance-dialog footer {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:16px 0}
+.instance-tools span {color:var(--muted);flex:1;min-width:160px}
+.instance-dialog {margin:auto;width:min(470px,94vw);max-height:92vh;padding:24px;border:1px solid var(--border);
+  border-radius:16px;background:var(--panel);color:var(--text);box-shadow:0 16px 55px #0004}
+.instance-dialog::backdrop {background:#030916aa}
+.instance-dialog fieldset {border:0;min-width:0;display:grid;gap:12px;margin:18px 0 8px;padding:0}
+.instance-dialog label {font-weight:550;display:grid;gap:5px;min-width:0}
+.instance-dialog p {margin-top:10px;line-height:1.55;overflow-wrap:anywhere}
+.instance-dialog select,.instance-dialog input {width:100%;min-width:0;padding:10px;border-radius:8px;
+  background:var(--bg);border:1px solid var(--border);font:inherit;color:var(--text)}
+.instance-dialog footer {justify-content:flex-end;margin-bottom:0}
+.instance-error,.vm-actions .instance-delete,button.instance-delete {color:var(--red)}
+.instance-dialog .danger {background:#b32335;color:white;border-color:#b32335}
+.server-card > .instance-delete {margin-top:12px}
+.instance-dialog button:disabled,.instance-tools button:disabled {opacity:.55;cursor:default}
+
+.server-card { display:flex; flex-direction:column; min-width:0; }
+.server-card .server-name, .instance-dialog #instanceHint { overflow-wrap:anywhere; }
+.server-card .vm-uuid { font-size:11px; opacity:.78; margin-top:6px; overflow-wrap:anywhere; }
+.server-card .vm-actions { margin-top:auto; padding-top:14px; }
+.vm-actions .instance-delete { margin-left:auto; }
+
+/* Load balancers */
+.pool-tools,.pool-row,.pool-tags,.pool-buttons {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pool-tools select,.pool-row h2 {margin-right:auto}
+#poolList {display:grid;gap:20px}
+#poolMessage {color:var(--muted);min-height:22px}
+#poolList article {min-width:0}
+#poolList h2,#poolReview {overflow-wrap:anywhere}
+.pool-tags {color:var(--muted);font-size:13px;margin:10px 0 16px}
+.pool-tags span {background:var(--hover);padding:4px 10px;border-radius:6px}
+.pool-buttons {margin-top:16px}
+.pool-buttons .danger {margin-left:auto;color:var(--red)}
+.pool-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+#poolEditor {width:min(760px,95vw);max-height:90vh;overflow:auto}
+#poolEditor input,#poolEditor select {width:100%;min-width:0}
+#poolEditor input[type=checkbox] {width:16px;height:16px;margin:0;accent-color:var(--blue)}
+#poolEditor .pool-check {display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.pool-member {display:grid;grid-template-columns:2fr 1.6fr 1fr 1fr auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--border)}
+.pool-member small {color:var(--muted)}
+.pool-scroll {overflow:auto}
+#poolReview {white-space:pre-wrap;background:var(--rail);border-radius:10px;padding:16px;margin-top:16px}
+.pool-good {color:var(--mint)}
+.pool-bad {color:var(--red)}
+@media(max-width:740px){nav{overflow:auto}nav a{min-width:76px}.pool-member,.pool-grid{grid-template-columns:1fr 1fr}}
+#poolEditor .auto-deploy {padding:12px;background:var(--hover);border-radius:8px;margin:12px 0}
+dialog.vm-console {width:min(900px,94vw)}
+.vm-console pre {max-height:55vh;overflow:auto;background:#09101b;color:#ceecdb;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;border-radius:10px;font:13px/1.6 monospace}

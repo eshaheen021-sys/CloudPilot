@@ -26,7 +26,7 @@ Open [the dashboard](http://127.0.0.1:8080) after setup. If Nova returns `ACTIVE
 
 ## How we will test high availability
 
-`setup.sh` serves the demo UI on Nova instances behind host HAProxy. The separate Docker and Octavia deployment is an alternative. During a controlled outage, we will keep requesting the load balancer address, record failures and measure Telegram alert delivery. A VM can be `ACTIVE` while its web application is down. Follow the [HAProxy test](SETUP-AR.md) or the [Docker and Octavia procedure](infra/README.md) for the deployment you chose.
+`setup.sh` serves the demo UI on Nova instances behind host HAProxy. The separate Docker and Octavia deployment is an alternative. In a [controlled web-02 failure test](docs/openstack/reports/retry-failover.md), the client recorded 100 HTTP 200 responses in 100 attempts with retries enabled. A VM can be `ACTIVE` while its web application is down. Follow the [HAProxy test](SETUP-AR.md) or the [Docker and Octavia procedure](infra/README.md) for the deployment you chose.
 
 [CP-01](https://github.com/mohamadsaid79/CloudPilot/issues/1) tracks whether the project also requires a redundant OpenStack control plane.
 
