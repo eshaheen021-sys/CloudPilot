@@ -1,0 +1,227 @@
+(() => {
+  const dlg=$("poolEditor"), form=$("poolForm"), f=form.elements, msg=$("poolMessage");
+  let state, counters=[], editing, deleting=false, reviewed, busy=false, reading=false, polling=false;
+  let picks=[], pending={};
+  try { pending=JSON.parse(localStorage.getItem("cp-pending-pools") || "{}") || {}; } catch {}
+  const text=(tag,label,cls="")=>element(tag,cls,label);
+  const vm=id=>state?.vms.find(v=>v.id===id);
+  const key=g=>"cp_"+g.id.replaceAll("-","");
+  const active=()=>!document.hidden && location.hash==="#pools";
+  const original=g=>g.id==="original";
+  const savePending=()=>{
+    try { localStorage.setItem("cp-pending-pools",JSON.stringify(pending)); }
+    catch { msg.textContent="Pending choices are only available in this tab."; }
+  };
+  async function api(path="",body) {
+    const r=await fetch("/api/pools"+path,{cache:"no-store",method:body?"POST":"GET",
+      headers:{"Content-Type":"application/json","X-CloudPilot":"dashboard","X-Control-Mode":path==="/apply"?"live":"preview"},
+      body:body?JSON.stringify(body):undefined});
+    if(r.status===401) location.replace("/login.html#pools");
+    const data=await r.json();
+    if(!r.ok) throw Error(typeof data.detail==="string"?data.detail:"Check group fields and member ports.");
+    return data;
+  }
+  window.queuePoolMember=(group,id)=>{
+    pending[id]=group;savePending();
+    $("instanceResult").textContent+=" · Pending group. Attach a floating IP, then review Auto Deploy in Load Balancers.";
+  };
+  window.poolChoices=async field=>{
+    const choice=field("Load balancer · optional, review after deployment","pool",[["","Standalone"]]);
+    choice.required=false;
+    try {
+      const data=state || await api();
+      if(choice.isConnected) for(const g of [data.original,...data.groups]) choice.add(new Option(g.company+" / "+g.name,g.id));
+    } catch { choice.title="Connect the Ubuntu agent to choose a group."; }
+  };
+  function button(label,fn,cls=""){
+    const b=text("button",label,cls); b.type="button"; b.onclick=fn; return b;
+  }
+  function stat(g,m){
+    if(original(g)) return m?feed?.current?.members?.[m.id]:feed?.current?.front;
+    const r=counters.find(r=>r.pxname===key(g)+(m?"":"_in")&&r.svname===(m?m.id:"FRONTEND"));
+    return r && {status:r.status,ok:+r.hrsp_2xx + +r.hrsp_3xx,failed:+r.hrsp_4xx + +r.hrsp_5xx,scur:r.scur};
+  }
+  function updateStats(){
+    for(const card of $("poolList").children) {
+      const g=card.group,s=stat(g);
+      card.querySelector(".pool-count").textContent=s? s.ok+" successful · "+s.failed+" failed":"No HTTP counters";
+      const counts=g.members.map(m=>stat(g,m));
+      const total=counts.reduce((sum,r)=>sum+(r?r.ok+r.failed:0),0);
+      card.querySelectorAll("tbody tr").forEach((tr,i)=>{
+        const m=g.members[i], row=stat(g,m), status=m.drain?"DRAIN":row?.status || "Unknown";
+        tr.cells[2].textContent=status;
+        tr.cells[2].className=status==="UP"?"pool-good":status==="DOWN"?"pool-bad":"";
+        tr.cells[4].textContent=row?row.ok+" / "+row.failed:"—";
+        tr.cells[5].textContent=row?.scur??"—";
+        tr.cells[6].textContent=row&&total?((row.ok+row.failed)*100/total).toFixed(1)+"%":"—";
+      });
+    }
+  }
+  function draw(){
+    const list=$("poolList");list.replaceChildren();if(!state)return;
+    for(const g of [state.original,...state.groups]){
+      if($("poolCompany").value && $("poolCompany").value!==g.company) continue;
+      const card=element("article",""), top=element("div","pool-row"),tags=element("div","pool-tags");
+      card.group=g;
+      top.append(text("h2",g.company+" / "+g.name));
+      const link=text("a","Open :"+g.port+" ↗");
+      link.href="http://"+(g.host||state.host)+":"+g.port+"/"; link.target="_blank";link.rel="noopener noreferrer";
+      top.append(link);
+      for(const v of [original(g)?"Original · port locked":"Managed",g.algorithm,"GET "+(g.path||"—"),g.members.length+" members"])
+        tags.append(text("span",v));
+      tags.append(text("span","","pool-count"));
+      const scroll=element("div","pool-scroll"),table=element("table",""),head=table.createTHead().insertRow();
+      for(const h of ["Server","Target","Health","Weight","OK / Failed","Sessions","Share"]) head.append(text("th",h));
+      const body=table.createTBody();
+      for(const m of g.members){
+        const row=body.insertRow();
+        const name=original(g)?m.id+" · "+(vm(m.uuid)?.name||state.vms.find(v=>v.ips.includes(m.ip))?.name||"Unmatched"):vm(m.id)?.name||m.id;
+        for(const val of [name,m.ip+":"+m.port,"—",m.drain?0:m.weight,"—","—","—"]) row.insertCell().textContent=val;
+        row.title=m.id;
+      }
+      scroll.append(table);
+      const actions=element("div","pool-buttons");
+      {
+        actions.append(button("Edit members & settings",()=>open(g)));
+        for(const [id,k] of Object.entries(pending)) if(k===g.id){
+          const ready=vm(id)?.status==="ACTIVE" && vm(id).ips.length;
+          const b=button((ready?"Review ":"Waiting for ACTIVE + floating IP · ")+(vm(id)?.name||id.slice(0,8)),()=>open(g,false,id));
+          b.disabled=!ready;
+          actions.append(b,button("Dismiss",()=>{delete pending[id];savePending();draw();}));
+        }
+      }
+      const copy=button("Copy to new port",()=>open(g,true));
+      copy.disabled=!state.ports.length;actions.append(copy);
+      if(!original(g)) actions.append(button("Delete group",()=>open(g,false,null,true),"danger"));
+      card.append(top,tags,scroll,actions);list.append(card);
+    }
+    updateStats();
+  }
+  async function poll(){
+    if(!active()||!state||polling) return;
+    polling=true;
+    try {counters=state.groups.length?await api("/stats"):[];}
+    catch {counters=[];msg.textContent="Managed statistics offline. Refresh to reconnect."; }
+    finally {polling=false;updateStats();}
+  }
+  async function load(note=""){
+    if(reading || !active()) return;
+    reading=true;$("poolCompany").disabled=true;$("poolNew").disabled=true;msg.textContent="Reading Ubuntu configuration…";
+    try{
+      state=await api();counters=[];
+      const filter=$("poolCompany"),previous=filter.value;
+      filter.replaceChildren(new Option("All companies",""));
+      for(const c of new Set([state.original,...state.groups].map(g=>g.company))) filter.add(new Option(c,c));
+      filter.value=Array.from(filter.options).some(o=>o.value===previous)?previous:"";
+      msg.textContent=[note,state.live?"Live changes enabled":"Preview only",state.warning || "New listeners use ports 9200–9299. The original listener stays on :9000."].filter(Boolean).join(" · ");
+      $("poolNew").disabled=!state.ports.length;
+      draw();poll();
+    }catch(e){state=null;$("poolList").replaceChildren();msg.textContent=e.message;}
+    finally{reading=false;$("poolCompany").disabled=!state;}
+  }
+  function member(v,m,selected){
+    const row=element("div","pool-member");
+    function control(label,type,value){
+      const box=text("label",label,type==="checkbox"?"pool-check":"");
+      const input=element(type==="select"?"select":"input","");
+      if(type==="checkbox"){input.type=type;input.checked=!!value;box.prepend(input);}
+      else {if(type==="number"){input.type=type;input.min=1;input.max=65535;input.value=value;}box.append(input);}
+      row.append(box);return input;
+    }
+    const check=control(v.name+" · "+v.id.slice(0,8),"checkbox",m||selected);
+    const addr=control("Floating IP","select");
+    for(const ip of v.ips) addr.add(new Option(ip,ip));
+    if(m && !v.ips.includes(m.ip)) addr.add(new Option("Missing · "+m.ip,m.ip));
+    if(m)addr.value=m.ip;
+    if(!v.ips.length&&!m){addr.add(new Option("Unavailable",""));check.disabled=true;}
+    const port=control("Port","number",m?.port||f.defaultPort.value),weight=control("Weight","number",m?.weight||1);
+    weight.max=256;
+    const drain=control("Drain","checkbox",m?.drain);
+    const toggle=()=>{for(const x of [addr,port,weight,drain])x.disabled=!check.checked;};
+    check.onchange=()=>{if(!m)port.value=f.defaultPort.value;toggle();};toggle();
+    picks.push(()=>check.checked?{id:v.id,ip:addr.value,port:+port.value,weight:+weight.value,drain:drain.checked}:null);
+    $("poolMembers").append(row);
+  }
+  function edit(){
+    reviewed=null;$("poolReview").hidden=true;$("poolFields").hidden=deleting;
+    $("poolBack").hidden=true;$("poolSubmit").hidden=false;$("poolSubmit").textContent="Preview";
+    $("poolError").textContent=deleting?"This removes the listener and group. VMs are kept.":"";
+  }
+  function open(g,copy=false,selected=null,remove=false){
+    deleting=remove;editing=copy?null:g;picks=[];form.reset();edit();
+    $("poolTitle").textContent=remove?"Delete "+g.company+" / "+g.name:editing?"Edit load balancer":"Create load balancer";
+    f.company.value=g?.company||$("poolCompany").value;
+    f.site.value=(g?.name||"")+(copy?" copy":"");
+    f.port.replaceChildren();
+    $("deployRow").hidden=!editing||remove;
+    $("autoDeploy").checked=!!editing&&!remove;
+    const primary=editing?.id==="original";
+    f.port.disabled=primary;
+    for(const p of (primary?[g.port]:[...(editing?[g.port]:[]),...state.ports]))f.port.add(new Option(p,p));
+    f.algorithm.value=g?.algorithm||"roundrobin";f.path.value=g?.path||"/health";
+    f.defaultPort.value=g?.members[0]?.port||8001;
+    $("poolMembers").replaceChildren();
+    let matched=0;
+    const vms=[...state.vms];
+    if(editing && !primary) for(const m of g.members) if(!vm(m.id)) vms.push({id:m.id,name:"Unavailable",ips:[]});
+    for(const v of vms){
+      const m=g?.members.find(x=>original(g)?v.ips.includes(x.ip)&&(!x.uuid||x.uuid===v.id):x.id===v.id);
+      if(m)matched++;
+      member(v,m,v.id===selected);
+    }
+    if(primary){
+      $("poolError").textContent="Original listener · Changes affect the live site on port 9000.";
+      if(matched!==g.members.length){
+        $("poolError").textContent="Some existing addresses do not match Nova. Refresh and verify floating IP ownership before editing.";
+        $("poolSubmit").hidden=true;
+      }
+    }
+    if(copy && matched!==g.members.length) $("poolError").textContent="Some members could not be matched. Verify the selection.";
+    dlg.showModal();
+  }
+  function describe(g){
+    if(!g)return "No listener";
+    return [g.company+" / "+g.name+" · :"+g.port+" · "+g.algorithm+" · GET "+g.path,
+      ...g.members.map(m=>(m.uuid?m.id+" · "+(vm(m.uuid)?.name||m.uuid):vm(m.id)?.name||m.id)+" → "+m.ip+":"+m.port+(m.drain?" · DRAIN":" · weight "+m.weight))].join("\n");
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault();if(busy||$("poolSubmit").hidden)return;
+    busy=true;for(const b of form.querySelectorAll("button"))b.disabled=true;
+    $("poolError").textContent="Validating…";
+    try{
+      if(!reviewed){
+        const group=deleting?editing:{id:editing?.id||crypto.randomUUID(),company:f.company.value.trim(),name:f.site.value.trim(),
+          port:+f.port.value,algorithm:f.algorithm.value,path:f.path.value,members:picks.map(p=>p()).filter(Boolean)};
+        if(!group.members.length)throw Error("Select a VM with a floating IP first.");
+        const deploy=!!editing&&!deleting&&$("autoDeploy").checked&&
+          group.members.some(m=>!editing.members.some(old=>old.ip===m.ip));
+        const body={revision:state.revision,group,delete:deleting,deploy};
+        const preview=await api("/preview",body);
+        if(deploy&&!preview.deploy?.length) throw Error("Update backend and Ubuntu agent first.");
+        reviewed={...body,plan:preview.plan};
+        $("poolFields").hidden=true;$("poolReview").hidden=false;
+        $("poolReview").textContent="BEFORE\n"+describe(preview.before)+"\n\nAFTER\n"+describe(preview.after);
+        if(deploy) $("poolReview").textContent+="\n\nAUTO DEPLOY → "+preview.deploy.join(", ")+
+          "\nCopy public static files from an UP member, start cloudpilot-web, verify files and HTTP, then enable routing.";
+        $("poolSubmit").textContent=deploy?"Deploy & apply":deleting?"Delete listener":group.id==="original"?"Apply to :9000":"Apply & reload";
+        $("poolSubmit").hidden=!state.live;$("poolBack").hidden=deleting;
+        $("poolError").textContent=state.live?(group.id==="original"?"Live :9000 · HAProxy may restart briefly. Requests may fail and counters reset.":"Only managed listeners reload. Their counters may reset."):"Preview only · CLOUDPILOT_POOLS_LIVE=1 required.";
+      }else{
+        if(reviewed.deploy) $("poolError").textContent="Copying and verifying the site before routing… Keep this window open.";
+        const result=await api("/apply",reviewed);
+        for(const [id,k] of Object.entries(pending)) if(k===reviewed.group.id&&(deleting||reviewed.group.members.some(m=>m.id===id)))delete pending[id];
+        savePending();dlg.close();$("poolCompany").value="";await load((result.deployed?
+          "Deployed "+result.deployed.files+" files from "+result.deployed.source+" to "+result.deployed.targets.join(", ")+" · ":"")+"Saved · "+result.backup);
+      }
+    }catch(e){
+      $("poolError").textContent=e.message+(reviewed?.deploy?" Check the target and refresh the pool before trying again.":"");
+    }
+    finally{busy=false;for(const b of form.querySelectorAll("button"))b.disabled=false;}
+  };
+  dlg.oncancel=e=>{if(busy)e.preventDefault();};
+  $("poolBack").onclick=edit;$("poolCancel").onclick=()=>dlg.close();
+  $("poolCompany").onchange=draw;$("poolNew").onclick=()=>open(null);$("poolRefresh").onclick=()=>load();
+  const route=()=>{if(active()&&!dlg.open)load();};
+  window.addEventListener("hashchange",route);document.addEventListener("visibilitychange",route);
+  setInterval(poll,5000);route();
+})();
