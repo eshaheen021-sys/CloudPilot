@@ -65,8 +65,9 @@ function link(name) {
   if (!url) return null;
   const target = new URL(url);
   if (target.protocol !== "http:" || target.hostname !== "127.0.0.1") return null;
+  if (location.hostname !== "localhost") target.hostname = location.hostname;
   const a = element("a", "open", "Open :" + target.port + " ↗");
-  a.href = url;
+  a.href = target.href;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
   return a;
