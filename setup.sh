@@ -33,7 +33,7 @@ if not Path(".env").exists():
 main()'
 fi
 
-if [[ ${1:-} != --metrics && ${1:-} != --help && ${1:-} != -h && -z ${OS_CLOUD:-} && -z ${OS_AUTH_URL:-} && -r /opt/stack/devstack/openrc ]]; then
+if [[ " $* " != *" --tune-haproxy "* && " $* " != *" --restore-haproxy "* && ${1:-} != --metrics && ${1:-} != --help && ${1:-} != -h && -z ${OS_CLOUD:-} && -z ${OS_AUTH_URL:-} && -r /opt/stack/devstack/openrc ]]; then
     root_dir=$PWD
     cd /opt/stack/devstack
     set +e
@@ -67,6 +67,8 @@ parser = argparse.ArgumentParser(
     description="Provision CloudPilot on an existing Ubuntu OpenStack lab.",
     epilog="Use --dashboard for a local dashboard. Use --autostart or --disable-autostart for Nova guests only.",
 )
+parser.add_argument("--tune-haproxy", action="store_true", help="tune only the managed two-server health checks; add --check to preview")
+parser.add_argument("--restore-haproxy", action="store_true", help="restore the pre-tuning health checks only")
 parser.add_argument("--metrics", action="store_true", help="enable read-only loopback statistics on the existing managed proxy only")
 parser.add_argument("--check", action="store_true", help="inspect only, no provisioning")
 parser.add_argument("--count", type=int, choices=[1, 2], default=2, help="minimum number of servers")
@@ -410,6 +412,85 @@ def enable_metrics():
     print("ssh -NT -o ExitOnForwardFailure=yes",*flags,"USER@LAB_HOST")
 
 
+# Omar's measured profile, docs/openstack/failover-testing.md.
+CHECKS = "inter 2s fall 2 rise 2"
+
+
+def verify_pool(bind, port, members):
+    seen = set()
+    for _ in range(15):
+        result = health(bind, port)
+        if result:
+            seen.add(result)
+        if seen == set(members):
+            print(f"Verified {sorted(seen)} via http://{bind}:{port}/health")
+            return
+        time.sleep(1)
+    raise SystemExit("HAProxy did not return all expected server names. Check journalctl -u cloudpilot-lb.")
+
+
+def update_checks():
+    # Strictly limit this command to the two-member layout emitted by setup_lb.
+    option = "--restore-haproxy" if args.restore_haproxy else "--tune-haproxy"
+    require(sorted(sys.argv[1:]) == sorted([option] + (["--check"] if args.check else [])),
+            f"Use {option} alone or with --check.")
+    original = read(cfg)
+    require(original.startswith(marker + " ") and "Description=CloudPilot Load Balancer" in read(lb_unit),
+            "Expected a managed CloudPilot load balancer.")
+    listener = re.search(r"^frontend cloudpilot_frontend\n    bind ([0-9.]+):(\d+)\n    default_backend cloudpilot_servers$", original, re.M)
+    require(listener, "Unexpected CloudPilot frontend. Review the configuration.")
+    bind, port = address(listener[1]), int(listener[2])
+    backend = original.partition("\nbackend cloudpilot_servers\n")[2]
+    backend = re.split(r"\n(?=\S)", backend, maxsplit=1)[0]
+    pattern = re.compile(r"^(    server (web-0[12]) ([0-9.]+):8001 check )(inter (?:[35]s fall 3|2s fall 2) rise 2)$", re.M)
+    matches = list(pattern.finditer(backend))
+    members = {m[2]: address(m[3]) for m in matches}
+    require(len(matches) == 2 and set(members) == {"web-01", "web-02"}
+            and len(set(members.values())) == 2 and len(re.findall(r"^\s*server\s", original, re.M)) == 2
+            and "option httpchk GET /health" in backend and "http-check expect status 200" in backend,
+            "Expected two managed HTTP servers. No changes made.")
+    backup = Path(str(cfg) + ".before-tuning")
+    if args.restore_haproxy:
+        target = read(backup)
+        require(target and pattern.sub(lambda m: m[1] + CHECKS, target) == original,
+                "Backup missing or configuration changed since tuning. Refusing to overwrite.")
+    else:
+        target = pattern.sub(lambda m: m[1] + CHECKS, original)
+    planned = {m[2]: m[4] for m in pattern.finditer(target)}
+    for m in matches:
+        print(f"{m[2]} {m[3]}:8001 | {m[4]} -> {planned[m[2]]}")
+    with tempfile.NamedTemporaryFile("w") as tmp:
+        tmp.write(target)
+        tmp.flush()
+        run("/usr/sbin/haproxy", "-c", "-f", tmp.name)
+    if not args.restore_haproxy:
+        for name, ip in members.items():
+            require(health(ip, 8001) == name, f"{name} is not ready. No changes made.")
+        verify_pool(bind, port, members)
+    if target == original:
+        print("Already configured. No restart needed.")
+        return
+    if args.check:
+        print("Preview only. No files changed or services restarted.")
+        return
+    require(read(cfg) == original, "Configuration changed during checks. Retry.")
+    if not args.restore_haproxy:
+        write_root(backup, original)
+        require(read(backup) == original, "Could not verify backup. No changes applied.")
+        print(f"Backup: {backup}")
+    try:
+        write_root(cfg, target)
+        run("sudo", "systemctl", "restart", lb_unit.name)
+        run("sudo", "systemctl", "is-active", lb_unit.name)
+        verify_pool(bind, port, members)
+    except (OSError, subprocess.CalledProcessError, SystemExit, KeyboardInterrupt):
+        print("Health check or update failed. Restoring previous HAProxy configuration.")
+        write_root(cfg, original)
+        run("sudo", "systemctl", "restart", lb_unit.name)
+        run("sudo", "systemctl", "is-active", lb_unit.name)
+        raise
+
+
 def setup_lb(bind, members, old):
     config = f"""{marker} {prefix}
 global
@@ -429,7 +510,7 @@ backend cloudpilot_servers
     http-check expect status 200
 """
     for label, ip in members.items():
-        config += f"    server {label} {ip}:8001 check inter 3s fall 3 rise 2\n"
+        config += f"    server {label} {ip}:8001 check {CHECKS}\n"
     config += STATS
     unit = f"""{marker}
 [Unit]
@@ -464,18 +545,7 @@ WantedBy=multi-user.target
             service(lb_unit, unit)
         else:
             run("sudo", "systemctl", "enable", "--now", lb_unit.name)
-        seen = set()
-        for _ in range(15):
-            result = health(bind, args.port)
-            if result:
-                seen.add(result)
-            if seen == set(members):
-                print(f"Verified {sorted(seen)} via http://{bind}:{args.port}/health")
-                return
-            time.sleep(1)
-        raise SystemExit(
-            "HAProxy did not return all expected server names. Check journalctl -u cloudpilot-lb."
-        )
+        verify_pool(bind, args.port, members)
     except (subprocess.CalledProcessError, SystemExit):
         if changed and old and previous:
             print("Restoring previous HAProxy configuration.")
@@ -486,6 +556,8 @@ WantedBy=multi-user.target
 
 def main():
     require(os.geteuid() != 0, "Use the regular lab account with sudo access.")
+    if args.tune_haproxy or args.restore_haproxy:
+        return update_checks()
     if args.metrics:
         return enable_metrics()
     require(re.fullmatch(r"[a-z][a-z0-9-]{0,28}", prefix), "Invalid prefix.")
