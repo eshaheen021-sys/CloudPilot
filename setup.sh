@@ -6,6 +6,10 @@ if [[ $EUID -eq 0 && ${1:-} != --help && ${1:-} != -h ]]; then
     echo "Run as a regular user, not root." >&2
     exit 1
 fi
+if [[ ${1:-} == --autostart || ${1:-} == --disable-autostart ]]; then
+    [[ $# -eq 1 ]] || { echo "Use the boot option by itself."; exit 1; }
+    exec bash infra/boot/install.sh "$1"
+fi
 if [[ ${1:-} == --dashboard ]]; then
     [[ $# -eq 1 ]] || { echo "Use --dashboard by itself." >&2; exit 1; }
     umask 077
@@ -61,7 +65,7 @@ from urllib.parse import urlsplit
 parser = argparse.ArgumentParser(
     prog="bash setup.sh",
     description="Provision CloudPilot on an existing Ubuntu OpenStack lab.",
-    epilog="Use bash setup.sh --dashboard separately for a read-only dashboard.",
+    epilog="Use --dashboard for a local dashboard. On an existing DevStack lab use --autostart or --disable-autostart.",
 )
 parser.add_argument("--metrics", action="store_true", help="enable read-only loopback statistics on the existing managed proxy only")
 parser.add_argument("--check", action="store_true", help="inspect only, no provisioning")

@@ -1,0 +1,15 @@
+[Unit]
+Description=Host-only CloudPilot dashboard and web links
+After=network-online.target cloudpilot-dashboard.service
+Wants=network-online.target cloudpilot-dashboard.service
+StartLimitIntervalSec=0
+
+[Service]
+User=haproxy
+ExecStart=/usr/sbin/haproxy -db -f /etc/cloudpilot-lab/gateway.cfg
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
