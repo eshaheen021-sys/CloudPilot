@@ -4,15 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>CloudPilot · Overview</title>
-    <link rel="stylesheet" href="/style.css?v=2" />
+    <link rel="stylesheet" href="/style.css?v=9" />
     <script>
       try {
         document.documentElement.dataset.theme =
           localStorage.getItem("cp-theme") === "light" ? "light" : "dark";
       } catch {}
     </script>
-    <script src="/status.js?v=2" defer></script>
-    <script src="/traffic.js?v=2" defer></script>
+    <script src="/vm-controls.js?v=9" defer></script>
+    <script src="/instances.js?v=9" defer></script>
+    <script src="/status.js?v=9" defer></script>
+    <script src="/traffic.js?v=9" defer></script>
+    <script src="/pools.js?v=9" defer></script>
   </head>
   <body>
     <aside>
@@ -37,13 +40,14 @@
         <div class="navlabel">CONNECTIONS</div>
         <div id="service" title="OpenStack"><i></i><span id="summary">Checking Nova</span></div>
         <div id="proxy"><i></i><span id="proxyLabel">Checking HAProxy</span></div>
-        <a href="/docs" target="_blank" rel="noopener">API documentation ↗</a>
+        <a href="/api/docs" target="_blank" rel="noopener">API documentation ↗</a>
       </div>
     </aside>
     <main>
       <header>
         <span class="crumb">Workspace <b>/</b> <strong id="crumb"></strong></span>
         <div class="actions">
+          <button id="cpLogout" class="button" type="button">Sign out</button>
           <button id="theme" title="Switch theme"></button>
           <a id="demoLink" class="button primary" hidden target="_blank" rel="noopener noreferrer"
             >Open website ↗</a
@@ -59,6 +63,37 @@
           <div class="fresh" id="fresh"></div>
         </div>
         <div id="notice" hidden></div>
+        <section id="pools" hidden>
+          <div class="pool-tools">
+            <select id="poolCompany" aria-label="Company"></select>
+            <button id="poolRefresh">Refresh</button>
+            <button id="poolNew" class="button primary" disabled>+ Load balancer</button>
+          </div>
+          <p id="poolMessage" role="status"></p>
+          <div id="poolList"></div>
+          <dialog id="poolEditor" class="instance-dialog" aria-labelledby="poolTitle">
+            <form id="poolForm">
+              <h2 id="poolTitle">Create load balancer</h2>
+              <div id="poolFields">
+                <div class="pool-grid">
+                  <label>Company<input required maxlength="64" name="company"></label>
+                  <label>Site or service<input required maxlength="64" name="site"></label>
+                  <label>Listener · 192.168.56.10<select required name="port"></select></label>
+                  <label>Algorithm<select name="algorithm"><option value="roundrobin">Round robin</option><option value="leastconn">Least connections</option><option value="source">Source IP</option></select></label>
+                  <label>Health check · GET → 200<input name="path" required maxlength="120"></label>
+                  <label>Port for new members<input name="defaultPort" type="number" min="1" max="65535" value="8001"></label>
+                </div>
+                <h3>OpenStack members</h3>
+                <label class="pool-check auto-deploy" id="deployRow"><input type="checkbox" id="autoDeploy" checked> Auto Deploy · Copy the static site to new Ubuntu members before routing</label>
+                <p class="muted">New targets need a floating IP. Auto Deploy requires Ubuntu, cloudpilot-key and /health. Apply Drain before removing a member.</p>
+                <div id="poolMembers"></div>
+              </div>
+              <div id="poolReview" hidden></div>
+              <p role="alert" id="poolError" class="instance-error"></p>
+              <footer><button type="button" id="poolCancel">Cancel</button><button type="button" id="poolBack" hidden>Edit</button><button class="button primary" id="poolSubmit">Preview</button></footer>
+            </form>
+          </dialog>
+        </section>
         <section id="overview">
           <div id="kpis" class="kpis"></div>
           <div class="split">
@@ -131,6 +166,7 @@
               <span id="stream">Connecting</span> · <span id="lastChecked">Waiting</span>
             </div>
           </div>
+          <div class="instance-tools"><span id="instanceResult" role="status"></span><button type="button" class="button primary" disabled id="createInstance">+ Create server</button></div>
           <div id="members" class="server-grid"></div>
           <article>
             <div class="section-header">

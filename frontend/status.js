@@ -65,10 +65,12 @@ function card(vm, history) {
         mark.title = row.time + " · " + (status || "No reading");
         strip.append(mark);
     }
-    node.append(title, details, strip,
+    node.append(title, element("code", "vm-uuid", vm.id), details, strip,
         element("p", "pass-count", active + "/" + known + " observations ACTIVE"));
     const link = window.vmLink?.(vm);
     if (link) node.append(link);
+    window.addVMControls?.(node, vm);
+    window.addDeleteControl?.(node, vm);
     return node;
 }
 

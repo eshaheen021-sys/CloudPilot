@@ -44,7 +44,8 @@ def parse(text):
             continue
         status = row["status"].split()[0]
         states[name] = {
-            "status": status if status in ("UP", "DOWN") else "UNKNOWN",
+            "status": status if status in ("UP", "DOWN", "DRAIN") else "UNKNOWN",
+            "scur": int(row.get("scur") or 0),
             "age": max(0, int(row["lastchg"])),
             "downs": int(row["chkdown"] or 0),
             **responses(row),

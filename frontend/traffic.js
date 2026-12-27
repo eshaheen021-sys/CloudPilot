@@ -11,6 +11,7 @@ const pages = {
     "OpenStack power states and Nova latency",
     "M3 3h18v7H3z M3 14h18v7H3z M6 6.5h1 M6 17.5h1",
   ],
+  pools: ["Load Balancers", "Companies, sites and HTTP listeners", "M12 2v6M4 15V9h16v6M1 15h6v6H1z M17 15h6v6h-6z"],
   incidents: ["Incidents", "Server recovery and full pool outages", "M12 3 1.8 21h20.4z M12 9v5 M12 17v.1"],
   reports: ["Reports", "Export an operations snapshot", "M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h4"],
 };
@@ -38,7 +39,7 @@ const percent = (a, b) => (b ? ((a * 100) / b).toFixed(1) + "%" : "—");
 const duration = (s) =>
   s == null ? "—" : s < 60 ? Math.round(s) + "s" : Math.floor(s / 60) + "m " + Math.floor(s % 60) + "s";
 const stamp = (t) => (t ? new Date(t).toLocaleString("en-GB") : "—");
-const palette = ["var(--blue)", "var(--mint)"];
+const palette = ["var(--blue)", "var(--mint)", ...Array.from({length: 98}, (_,i)=>"hsl("+((36+i*137)%360)+" 75% 60%)")];
 const dot = (color) => {
   const x = element("i", "");
   x.style.background = color;
@@ -71,9 +72,9 @@ function link(name) {
   a.rel = "noopener noreferrer";
   return a;
 }
-window.currentVmLinks = () => feed?.links;
+window.currentVmLinks = () => [feed?.links, window.cloudpilotWebMap?.()];
 window.vmLink = (vm) => {
-  const name = rows().find(([id]) => vm.name === id || vm.name?.endsWith("-" + id))?.[0];
+  const name = window.cloudpilotWebMap?.()[vm.id];
   return name ? link(name) : null;
 };
 function table(id, headers, data, empty = "Waiting for HAProxy statistics") {
@@ -183,8 +184,13 @@ function distribution() {
   const ring = element("div", "ring");
   ring.append(element("strong", "", fmt(total)), element("span", "", "Responses"));
   if (total) {
-    const pct = (rows()[0][1].total / total) * 100;
-    ring.style.background = "conic-gradient(var(--blue) 0 " + pct + "%,var(--mint) " + pct + "% 100%)";
+    let end = 0;
+    const stops = rows().map(([,v], i) => {
+      const begin = end;
+      end += 100*v.total/total;
+      return palette[i]+" "+begin+"% "+end+"%";
+    });
+    ring.style.background = "conic-gradient("+stops.join(",")+")";
   }
   host.append(ring);
   rows().forEach(([name, v], i) => {
@@ -418,7 +424,7 @@ function renderPage() {
       incidents().filter((i) => $("filter").value === "all" || i.state === $("filter").value),
     );
   } else if (page === "reports") report();
-  else paintServers();
+  else if (page === "servers") paintServers();
 }
 function download(type) {
   const snapshot = { generated: new Date().toISOString(), nova: inventory(), traffic: feed };

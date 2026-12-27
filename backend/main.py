@@ -14,6 +14,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import nova
+from backend import dashboard_session
+from backend import instances
+from backend import pools
+from backend import console
+from backend.guarded_controls import router as guarded_router
 from backend.traffic import Traffic
 
 INTERVAL = 5
@@ -90,8 +95,16 @@ async def lifespan(app):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-app = FastAPI(title="CloudPilot", lifespan=lifespan)
+app = FastAPI(title="CloudPilot", lifespan=lifespan, docs_url="/api/docs",
+              openapi_url="/api/openapi.json", redoc_url=None, swagger_ui_oauth2_redirect_url=None)
+app.add_middleware(dashboard_session.DashboardGate)
+app.include_router(dashboard_session.router)
 app.include_router(nova.router)
+# Only the guarded router is exposed.
+app.include_router(console.router)
+app.include_router(guarded_router)
+app.include_router(instances.router)
+app.include_router(pools.router)
 
 
 @app.get("/api/status")
@@ -113,11 +126,12 @@ async def live(request: Request):
     async def frames():
         state = request.app.state
         seen = 0
-        while True:
+        while dashboard_session.valid(request):
             async with state.changed:
                 await state.changed.wait_for(lambda: state.version != seen)
                 seen, frame = state.version, state.frame
-            yield frame
+            if dashboard_session.valid(request):
+                yield frame
 
     return StreamingResponse(
         frames(),
