@@ -822,3 +822,15 @@ footer {
     display: none;
   }
 }
+
+.plot-tip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 5px 8px;
+  background: var(--panel);
+  border: 1px solid var(--grid);
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+}

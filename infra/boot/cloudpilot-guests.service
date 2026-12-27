@@ -1,0 +1,13 @@
+[Unit]
+Description=Start enrolled CloudPilot guests once at boot
+Wants=network-online.target cloudpilot-network.service cloudpilot-lb.service
+After=network-online.target cloudpilot-network.service cloudpilot-lb.service devstack@n-cpu.service
+
+[Service]
+Type=exec
+User=stack
+ExecStart=/bin/bash /opt/cloudpilot-lab/start.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
