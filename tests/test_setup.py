@@ -187,7 +187,10 @@ class InstallerTest(unittest.TestCase):
         tuned = ns["cfg"].read_text()
         self.assertEqual(tuned.count("check inter 2s fall 2 rise 2"), 2)
         self.assertIn("bind 127.0.0.1:9101", tuned)
-        original = tuned.replace("inter 2s fall 2", "inter 3s fall 3")
+        self.assertEqual(tuned.count("option redispatch 1"), 1)
+        self.assertIn("retry-on conn-failure empty-response response-timeout 502 503 504", tuned)
+        self.assertIn("http-request disable-l7-retry unless METH_GET or METH_HEAD", tuned)
+        original = tuned.replace(ns["RETRY_POLICY"], "").replace("inter 2s fall 2", "inter 3s fall 3")
         ns["cfg"].write_text(original)
         self.writes.clear()
         self.restarts = 0
@@ -228,6 +231,28 @@ class InstallerTest(unittest.TestCase):
         self.tune("--restore-haproxy")
         self.assertEqual(self.env["cfg"].read_text(), original)
         self.assertEqual(self.restarts, 2)
+
+    def test_existing_retry_policy_with_blank_lines_is_preserved(self):
+        _, tuned = self.prepare_tuning()
+        manual = tuned.replace("    timeout connect 500ms", "\n  timeout connect 500ms  # lab")
+        self.env["cfg"].write_text(manual)
+        self.tune("--tune-haproxy")
+        self.assertFalse(self.writes)
+        self.assertEqual(self.restarts, 0)
+
+    def test_conflicting_retries_are_rejected(self):
+        _, tuned = self.prepare_tuning()
+        self.env["cfg"].write_text(tuned.replace("retries 1", "retries 3"))
+        with self.assertRaises(SystemExit):
+            self.tune("--tune-haproxy")
+        self.assertFalse(self.writes)
+
+    def test_restore_legacy_health_only_backup(self):
+        original, _ = self.prepare_tuning()
+        (self.root / "cfg.before-tuning").write_text(original)
+        self.env["cfg"].write_text(original.replace("inter 3s fall 3", "inter 2s fall 2"))
+        self.tune("--restore-haproxy")
+        self.assertEqual(self.env["cfg"].read_text(), original)
 
     def test_tuning_skips_unhealthy_pool(self):
         self.prepare_tuning()

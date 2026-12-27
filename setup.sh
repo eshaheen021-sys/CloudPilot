@@ -67,8 +67,8 @@ parser = argparse.ArgumentParser(
     description="Provision CloudPilot on an existing Ubuntu OpenStack lab.",
     epilog="Use --dashboard for a local dashboard. Use --autostart or --disable-autostart for Nova guests only.",
 )
-parser.add_argument("--tune-haproxy", action="store_true", help="tune only the managed two-server health checks; add --check to preview")
-parser.add_argument("--restore-haproxy", action="store_true", help="restore the pre-tuning health checks only")
+parser.add_argument("--tune-haproxy", action="store_true", help="tune managed health checks and HTTP retries; add --check to preview")
+parser.add_argument("--restore-haproxy", action="store_true", help="restore the previous managed HAProxy configuration")
 parser.add_argument("--metrics", action="store_true", help="enable read-only loopback statistics on the existing managed proxy only")
 parser.add_argument("--check", action="store_true", help="inspect only, no provisioning")
 parser.add_argument("--count", type=int, choices=[1, 2], default=2, help="minimum number of servers")
@@ -416,6 +416,32 @@ def enable_metrics():
 CHECKS = "inter 2s fall 2 rise 2"
 
 
+RETRY_POLICY = """    retries 1
+    option redispatch 1
+    retry-on conn-failure empty-response response-timeout 502 503 504
+    timeout connect 500ms
+    http-request disable-l7-retry unless METH_GET or METH_HEAD
+"""
+
+
+def with_retries(config):
+    header = "\nbackend cloudpilot_servers\n"
+    require(config.count(header) == 1, "Expected one managed backend.")
+    before, _, tail = config.partition(header)
+    block = re.split(r"\n(?=\S)", tail, maxsplit=1)[0]
+    # Accept the same policy entered by hand, including whitespace and comments.
+    lines = [" ".join(line.split("#", 1)[0].split()) for line in block.splitlines()]
+    directives = ("retries", "option redispatch", "no option redispatch",
+                  "retry-on", "timeout connect", "http-request disable-l7-retry",
+                  "http-request set-retries")
+    existing = [line for line in lines if any(line == d or line.startswith(d + " ") for d in directives)]
+    if existing:
+        require(sorted(existing) == sorted(line.strip() for line in RETRY_POLICY.splitlines()),
+                "Custom or incomplete retry policy. No changes made.")
+        return config
+    return before + header + RETRY_POLICY + tail
+
+
 def verify_pool(bind, port, members):
     seen = set()
     for _ in range(15):
@@ -452,10 +478,13 @@ def update_checks():
     backup = Path(str(cfg) + ".before-tuning")
     if args.restore_haproxy:
         target = read(backup)
-        require(target and pattern.sub(lambda m: m[1] + CHECKS, target) == original,
+        previous = pattern.sub(lambda m: m[1] + CHECKS, target)
+        # Backups from the previous release only changed check intervals.
+        require(target and (previous == original or with_retries(previous) == original),
                 "Backup missing or configuration changed since tuning. Refusing to overwrite.")
     else:
-        target = pattern.sub(lambda m: m[1] + CHECKS, original)
+        target = with_retries(pattern.sub(lambda m: m[1] + CHECKS, original))
+        print("HTTP retries: one retry, redispatch on first retry, connect timeout 500ms, L7 for GET/HEAD only.")
     planned = {m[2]: m[4] for m in pattern.finditer(target)}
     for m in matches:
         print(f"{m[2]} {m[3]}:8001 | {m[4]} -> {planned[m[2]]}")
@@ -505,7 +534,7 @@ frontend cloudpilot_frontend
     bind {bind}:{args.port}
     default_backend cloudpilot_servers
 backend cloudpilot_servers
-    balance roundrobin
+{RETRY_POLICY}    balance roundrobin
     option httpchk GET /health
     http-check expect status 200
 """
