@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const COLORS = {blue: "#579bff", muted: "#94a3b8", grid: "#27364b"};
-const clock = value => new Date(value).toLocaleTimeString("en-GB");
+const timeFormat = new Intl.DateTimeFormat("en-GB", {timeStyle: "medium"});
+const clock = value => timeFormat.format(new Date(value));
 const labels = {
     unauthorized: "Credentials rejected",
     unconfigured: "Credentials missing",
@@ -20,6 +21,7 @@ function element(tag, className, text) {
 
 function setVip(value) {
     const link = $("demoLink");
+    if (value && link.getAttribute("href") === value) return;
     link.hidden = true;
     link.removeAttribute("href");
     if (!value) return;
@@ -110,45 +112,76 @@ function renderEvents(rows) {
     ]));
 }
 
-function unavailable(state) {
-
-    $("service").className = "service unknown";
-    $("summary").textContent = labels[state];
-    $("stream").className = "";
-    $("stream").textContent = state === "stale" ? "No live data" : "Retrying";
-    $("healthyCount").textContent = "VM states unknown";
-    $("members").replaceChildren(element("div", "loading",
-        state === "unauthorized" || state === "unconfigured"
-            ? "Check the application credential and restart the dashboard."
-            : "VM states unknown. Waiting for a fresh OpenStack response…"));
-    if (state === "stale") $("lastChecked").textContent = "Updates paused";
-}
+let novaState = "connecting";
+let lastFrame = "";
+let paintedHistory = null;
+let paintedState = null;
+let paintedLinks = null;
 
 function render(rows) {
     if (!Array.isArray(rows) || !rows.length) throw Error("Missing history");
-    samples = rows.slice(-60).map(row => {
+    const recent = rows.slice(-60);
+    for (const row of recent) {
         if (row.source !== "openstack" || !Number.isFinite(Date.parse(row.checked_at)) ||
             (row.state === "connected" ? !Array.isArray(row.servers) ||
                 !Number.isFinite(row.latency_ms) : !Object.hasOwn(labels, row.state))) {
             throw Error("Unexpected inventory sample");
         }
-        return {...row, time: clock(row.checked_at),
-            byId: new Map((row.servers || []).map(vm => [vm.id, vm]))};
-    });
-    const last = samples.at(-1);
-    renderEvents(samples);
-    drawMainChart();
-    $("lastChecked").textContent = "Last attempt " + last.time;
-    if (last.state !== "connected") return unavailable(last.state);
+    }
+    samples = recent;
+    novaState = samples.at(-1).state;
+    paintNova();
+}
 
+function paintNova() {
+    if (document.hidden) return;
+    const last = samples.at(-1);
+    const connected = novaState === "connected";
+    const message = connected ? "OpenStack connected" : labels[novaState] || "Checking Nova";
+    if ($("summary").textContent !== message) {
+        $("summary").textContent = message;
+        $("service").className = connected ? "service online" : "service unknown";
+    }
+    if (connected && last.demo_url) setVip(last.demo_url);
+    if (!$("servers").hidden) paintServers();
+}
+
+function paintServers() {
+    if (document.hidden || $("servers").hidden || novaState === "connecting") return;
+    const last = samples.at(-1);
+    const links = JSON.stringify(window.currentVmLinks?.() || {});
+    if (paintedHistory === samples && paintedState === novaState && paintedLinks === links) return;
+    const changed = paintedHistory !== samples;
+    if (changed && samples.length) {
+        // Only the visible inventory needs per-VM maps and formatted history.
+        for (const row of samples) {
+            row.time = clock(row.checked_at);
+            row.byId = new Map((row.servers || []).map(vm => [vm.id, vm]));
+        }
+        renderEvents(samples);
+        drawMainChart();
+    }
+    paintedHistory = samples;
+    paintedState = novaState;
+    paintedLinks = links;
+    const stale = novaState === "stale";
+    $("lastChecked").textContent = stale ? "Updates paused" : "Last attempt " + last.time;
+    if (novaState !== "connected") {
+        $("stream").className = "";
+        $("stream").textContent = stale ? "No live data" : "Retrying";
+        $("healthyCount").textContent = "VM states unknown";
+        $("members").replaceChildren(element("div", "loading",
+            novaState === "unauthorized" || novaState === "unconfigured"
+                ? "Check the application credential and restart the dashboard."
+                : "VM states unknown. Waiting for a fresh OpenStack response…"));
+        if (stale) $("caption").textContent = "Historical data only · Stream interrupted";
+        return;
+    }
     const total = last.servers.length;
     const active = last.servers.filter(vm => vm.status === "ACTIVE").length;
-    $("summary").textContent = "OpenStack connected";
-    $("service").className = "service online";
     $("stream").textContent = "Live";
     $("stream").className = "live";
     $("healthyCount").textContent = active + " of " + total + " ACTIVE";
-    if (last.demo_url) setVip(last.demo_url);
     $("members").replaceChildren(...(total ? last.servers.map(vm => card(vm, samples)) : [
         element("div", "loading", "Connected · No instances in this OpenStack project.")
     ]));
@@ -158,10 +191,12 @@ function setupCanvas(canvas) {
     const ratio = window.devicePixelRatio || 1;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext("2d");
-    ctx.scale(ratio, ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
     return {
         ctx,
         width,
@@ -301,24 +336,34 @@ function drawMainChart() {
 }
 
 const stream = new EventSource("/api/live");
+// SSE frames contain the full rolling window. Keep just the newest while hidden.
+let receivedAt = 0;
 function stale() {
     clearTimeout(timer);
-    unavailable("stale");
-    $("caption").textContent = "Historical data only · Stream interrupted";
+    lastFrame = "";
+    novaState = "stale";
+    paintNova();
 }
-stream.onerror = stale;
-stream.onmessage = event => {
+function applyFrame() {
+    if (document.hidden) return;
+    if (!lastFrame || Date.now() - receivedAt > 16000) return stale();
     try {
-        render(JSON.parse(event.data));
-        clearTimeout(timer);
-        timer = setTimeout(stale, 16000);
+        render(JSON.parse(lastFrame));
     } catch {
         stale();
     }
+}
+stream.onerror = stale;
+stream.onmessage = event => {
+    lastFrame = event.data;
+    receivedAt = Date.now();
+    clearTimeout(timer);
+    timer = setTimeout(stale, 16000);
+    applyFrame();
 };
 timer = setTimeout(stale, 16000);
+document.addEventListener("visibilitychange", applyFrame);
 function redraw() {
-    if (samples.length && $("stream").textContent !== "No live data") drawMainChart();
+    if (!document.hidden && samples.length && novaState !== "stale") drawMainChart();
 }
 $("chartRange").addEventListener("change", redraw);
-window.addEventListener("resize", redraw);

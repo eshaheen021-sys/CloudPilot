@@ -71,6 +71,7 @@ function link(name) {
   a.rel = "noopener noreferrer";
   return a;
 }
+window.currentVmLinks = () => feed?.links;
 window.vmLink = (vm) => {
   const name = rows().find(([id]) => vm.name === id || vm.name?.endsWith("-" + id))?.[0];
   return name ? link(name) : null;
@@ -96,6 +97,14 @@ function table(id, headers, data, empty = "Waiting for HAProxy statistics") {
   target.replaceChildren(t);
 }
 function metrics(id, list) {
+  const panels = $(id).children;
+  if (panels.length === list.length) {
+    list.forEach(([, value], index) => {
+      const number = panels[index].querySelector("strong");
+      if (number.textContent !== value) number.textContent = value;
+    });
+    return;
+  }
   $(id).replaceChildren(
     ...list.map(([title, value, detail, color, key]) => {
       const panel = element("article", "metric");
@@ -108,7 +117,16 @@ function metrics(id, list) {
     }),
   );
 }
+// Bound keys to the fixed view IDs, never to timestamps or sample counts.
+const viewKeys = new Map();
+function changed(id, values) {
+  const next = JSON.stringify(values);
+  if (viewKeys.get(id) === next) return false;
+  viewKeys.set(id, next);
+  return true;
+}
 function trafficTable(id, small = false, report = false) {
+  if (!changed(id, [feed?.links, rows().map(([name, v]) => [name, v.ok, v.failed, v.status])])) return;
   const sum = rows().reduce((s, [, v]) => s + v.total, 0);
   const heading = ["Server", "HTTP health", "Responses", "Share"];
   if (!small) heading.push("2xx + 3xx", "4xx + 5xx");
@@ -132,6 +150,7 @@ function trafficTable(id, small = false, report = false) {
   );
 }
 function incidentTable(id, events) {
+  if (!changed(id, [feed?.state, events])) return;
   table(
     id,
     ["Target", "Status", "Down since", "Recovered", "Duration"],
@@ -153,6 +172,7 @@ function incidentTable(id, events) {
   );
 }
 function distribution() {
+  if (!changed("distribution", rows().map(([name, v]) => [name, v.total]))) return;
   const total = rows().reduce((s, [, v]) => s + v.total, 0);
   const host = $("distribution");
   host.replaceChildren();
@@ -178,106 +198,113 @@ function distribution() {
     host.append(line);
   });
 }
+// Reuse the axes, series paths and hit area across the rolling sample window.
+const plots = new WeakMap();
+function makePlot(host) {
+  function add(tag, attrs, parent) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [attr, value] of Object.entries(attrs)) node.setAttribute(attr, value);
+    parent.append(node);
+    return node;
+  }
+  host.replaceChildren();
+  const svg = add("svg", { role: "img", "aria-label": "Responses per sample" }, host);
+  const axes = add("g", {}, svg);
+  const lines = add("g", { fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, svg);
+  const hit = add("rect", { width: "100%", height: "100%", fill: "transparent" }, svg);
+  const tip = element("span", "plot-tip");
+  tip.hidden = true;
+  host.append(tip);
+  const plot = { svg, axes, lines, tip, add };
+  hit.onpointermove = (event) => {
+    const left = svg.getBoundingClientRect().left;
+    plot.pointer = event.clientX - left;
+    showPoint(plot);
+  };
+  hit.onpointerleave = () => {
+    plot.pointer = null;
+    tip.hidden = true;
+  };
+  plots.set(host, plot);
+  return plot;
+}
+
+function showPoint(plot) {
+  if (plot.pointer == null) return;
+  const { data, xs, keys, tip, pointer } = plot;
+  let index = 0;
+  for (let i = 1; i < xs.length; i++) {
+    if (Math.abs(xs[i] - pointer) < Math.abs(xs[index] - pointer)) index = i;
+  }
+  const d = data[index];
+  tip.textContent = clock(d.at) + " · " + keys.map((k) => k + " " + fmt(d.delta?.[k])).join(" · ");
+  tip.hidden = false;
+}
+
 function chart(id, keys, colors, seconds) {
   const host = $(id);
-  if (!host.clientWidth) return;
-  const data = (feed?.samples || []).filter((x) => Date.now() - Date.parse(x.at) <= seconds * 1000);
-  if (!signal() || data.length < 2 || !data.some((x) => x.delta)) {
-    host.replaceChildren(
-      element("div", "empty", signal() ? "Collecting traffic samples…" : "Waiting for a live connection"),
-    );
+  const w = host.clientWidth, h = host.clientHeight;
+  if (w <= 43 || h <= 40) return;
+  const cutoff = Date.now() - seconds * 1000;
+  const data = (feed?.samples || []).slice(-150).filter((d) => Date.parse(d.at) >= cutoff);
+  if (!signal() || data.length < 2 || !data.some((d) => d.delta)) {
+    plots.delete(host);
+    const message = signal() ? "Collecting traffic samples…" : "Waiting for a live connection";
+    if (host.textContent !== message) host.replaceChildren(element("div", "empty", message));
     return;
   }
-  const w = host.clientWidth,
-    h = host.clientHeight,
-    left = 36,
-    right = w - 7,
-    bottom = h - 25;
-  const max = Math.max(4, ...data.flatMap((x) => keys.map((k) => x.delta?.[k] || 0)));
-  const top = Math.ceil(max / 4) * 4,
-    start = Date.parse(data[0].at),
-    end = Date.parse(data.at(-1).at);
-  const x = (d) => left + ((right - left) * (Date.parse(d.at) - start)) / Math.max(1, end - start);
-  const y = (v) => bottom - (v / top) * (bottom - 14);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Responses per sample");
-  let html = "";
-  for (let n = 0; n <= 4; n++) {
-    const v = (top * n) / 4;
-    html +=
-      '<path d="M' +
-      left +
-      " " +
-      y(v) +
-      "H" +
-      right +
-      '" stroke="var(--grid)" stroke-dasharray="3 4"/><text text-anchor="end" x="' +
-      (left - 8) +
-      '" y="' +
-      (y(v) + 4) +
-      '">' +
-      fmt(v) +
-      "</text>";
-  }
+  const plot = plots.get(host) || makePlot(host);
+  const { axes, lines, add } = plot;
+  const left = 36, right = w - 7, bottom = h - 25;
+  const max = Math.max(4, ...data.flatMap((d) => keys.map((k) => d.delta?.[k] || 0)));
+  const top = Math.ceil(max / 4) * 4;
+  const times = data.map((d) => Date.parse(d.at));
+  const span = Math.max(1, times.at(-1) - times[0]);
+  const xs = times.map((t) => Math.round(left + (right - left) * (t - times[0]) / span));
+  const y = (v) => Math.round(bottom - (v / top) * (bottom - 14));
   const ticks = Math.min(data.length, Math.max(2, Math.floor(w / 96)));
-  for (let i = 0; i < ticks; i++) {
-    const row = data[Math.round((i * (data.length - 1)) / (ticks - 1))];
-    html +=
-      '<text x="' +
-      x(row) +
-      '" y="' +
-      (h - 3) +
-      '" text-anchor="' +
-      (i === 0 ? "start" : i === ticks - 1 ? "end" : "middle") +
-      '">' +
-      clock(row.at) +
-      "</text>";
+  const layout = [w, h, ticks, top].join("/");
+  if (layout !== plot.layout) {
+    plot.layout = layout;
+    axes.replaceChildren();
+    for (let n = 0; n <= 4; n++) {
+      const v = (top * n) / 4;
+      add("path", { d: "M" + left + " " + y(v) + "H" + right, stroke: "var(--grid)", "stroke-dasharray": "3 4" }, axes);
+      add("text", { "text-anchor": "end", x: left - 8, y: y(v) + 4 }, axes).textContent = fmt(v);
+    }
+    plot.ticks = Array.from({ length: ticks }, (_, i) =>
+      add("text", { y: h - 3, "text-anchor": i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" }, axes));
   }
-  keys.forEach((k, i) => {
-    let path = "",
-      move = true;
-    const color = colors[i];
-    data.forEach((d) => {
-      const v = d.delta?.[k];
-      if (v == null) {
+  plot.ticks.forEach((tick, i) => {
+    const j = Math.round((i * (data.length - 1)) / (ticks - 1));
+    tick.setAttribute("x", xs[j]);
+    tick.textContent = clock(times[j]);
+  });
+  if (lines.childElementCount !== keys.length * 2) {
+    lines.replaceChildren();
+    keys.forEach((_, i) => {
+      add("path", { stroke: colors[i], "stroke-width": 2.2 }, lines);
+      add("path", { stroke: colors[i], "stroke-width": 5 }, lines);
+    });
+  }
+  keys.forEach((key, i) => {
+    let path = "", dots = "", move = true;
+    data.forEach((d, j) => {
+      const value = d.delta?.[key];
+      if (value == null) {
         move = true;
         return;
       }
-      path += (move ? "M" : "L") + x(d) + " " + y(v);
+      const point = xs[j] + " " + y(value);
+      if (move || j === data.length - 1 || data.length < 30) dots += "M" + point + "h0.01";
+      path += (move ? "M" : "L") + point;
       move = false;
-      html +=
-        '<circle cx="' +
-        x(d) +
-        '" cy="' +
-        y(v) +
-        '" r="' +
-        (data.length < 30 || d === data.at(-1) ? 3 : 1.25) +
-        '" fill="' +
-        color +
-        '"/>';
     });
-    html +=
-      '<path d="' +
-      path +
-      '" fill="none" stroke="' +
-      color +
-      '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+    lines.children[i * 2].setAttribute("d", path);
+    lines.children[i * 2 + 1].setAttribute("d", dots);
   });
-  svg.innerHTML = html;
-  data.forEach((d, i) => {
-    const rect = document.createElementNS(svg.namespaceURI, "rect"),
-      tip = document.createElementNS(svg.namespaceURI, "title");
-    const a = i ? (x(data[i - 1]) + x(d)) / 2 : left;
-    rect.setAttribute("x", a);
-    rect.setAttribute("width", (i === data.length - 1 ? right : (x(data[i + 1]) + x(d)) / 2) - a);
-    rect.setAttribute("height", bottom);
-    rect.setAttribute("fill", "transparent");
-    tip.textContent = clock(d.at) + " · " + keys.map((k) => k + " " + fmt(d.delta?.[k])).join(" · ");
-    rect.append(tip);
-    svg.append(rect);
-  });
-  host.replaceChildren(svg);
+  Object.assign(plot, { data, xs, keys });
+  showPoint(plot);
 }
 function trafficKpis(id) {
   const f = feed?.current?.front;
@@ -298,8 +325,7 @@ function recovery(id) {
   ]);
 }
 function inventory() {
-  const row = samples.at(-1);
-  return row?.state === "connected" && $("stream").className === "live" ? row.servers : null;
+  return novaState === "connected" ? samples.at(-1).servers : null;
 }
 function report() {
   const vms = inventory();
@@ -338,6 +364,7 @@ function report() {
   );
 }
 function renderPage() {
+  if (document.hidden) return;
   const live = signal(),
     disabled = feed?.state === "disabled",
     at = feed?.current?.at;
@@ -364,7 +391,7 @@ function renderPage() {
       : pages.overview[1];
     trafficKpis("kpis");
     distribution();
-    $("legend").replaceChildren(
+    if (changed("legend", rows().map(([key]) => key))) $("legend").replaceChildren(
       ...rows().map(([key], i) => {
         const n = element("span", "", key);
         n.prepend(dot(palette[i]));
@@ -391,7 +418,7 @@ function renderPage() {
       incidents().filter((i) => $("filter").value === "all" || i.state === $("filter").value),
     );
   } else if (page === "reports") report();
-  else redraw();
+  else paintServers();
 }
 function download(type) {
   const snapshot = { generated: new Date().toISOString(), nova: inventory(), traffic: feed };
@@ -437,6 +464,7 @@ function route() {
   $("pageTitle").textContent = $("crumb").textContent = pages[page][0];
   $("subtitle").textContent = pages[page][1];
   renderPage();
+  redraw();
   window.scrollTo(0, 0);
 }
 function theme() {
@@ -460,6 +488,7 @@ $("theme").onclick = () => {
   } catch {}
   theme();
   renderPage();
+  redraw();
 };
 $("print").onclick = () => {
   report();
@@ -469,20 +498,53 @@ $("csv").onclick = () => download("csv");
 $("json").onclick = () => download("json");
 $("filter").onchange = $("range").onchange = renderPage;
 window.addEventListener("hashchange", route);
-window.addEventListener("resize", renderPage);
+let resizeFrame = 0;
+window.addEventListener("resize", () => {
+  if (document.hidden || resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    renderPage();
+    redraw();
+  });
+});
 theme();
 route();
+
+// Keep one outstanding poll. The backend samples continuously even with no viewer.
+let pollTimer, pendingPoll;
 async function update() {
+  if (document.hidden || pendingPoll) return;
+  clearTimeout(pollTimer);
+  const controller = new AbortController();
+  pendingPoll = controller;
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const r = await fetch("/api/traffic", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    const r = await fetch("/api/traffic", { cache: "no-store", signal: controller.signal });
     if (!r.ok) throw Error("offline");
-    feed = await r.json();
+    const next = await r.json();
+    if (pendingPoll !== controller) return;
+    feed = next;
     if (feed.site) setVip(feed.site);
     if (feed.state === "disabled" && !location.hash) location.replace("#servers");
   } catch {
+    if (pendingPoll !== controller) return;
     feed = { ...feed, state: "offline", current: null };
+  } finally {
+    clearTimeout(timeout);
+    if (pendingPoll === controller) {
+      pendingPoll = null;
+      if (!document.hidden) pollTimer = setTimeout(update, 2000);
+    }
   }
   renderPage();
-  setTimeout(update, 2000);
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    clearTimeout(pollTimer);
+    pendingPoll?.abort();
+    pendingPoll = null;
+    return;
+  }
+  update();
+});
 update();
