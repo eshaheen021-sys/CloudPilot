@@ -390,6 +390,7 @@ function renderPage() {
     if (live) $("fresh").append(dot("var(--mint)"));
     $("fresh").append(live ? "Live · " + clock(at) : feed ? "No live traffic" : "Connecting…");
   }
+  showLocalLab();
   if (page === "overview") {
     const healthy = rows().filter(([, s]) => s.status === "UP").length;
     $("subtitle").textContent = live
@@ -554,3 +555,145 @@ document.addEventListener("visibilitychange", () => {
   update();
 });
 update();
+
+/* ====================================
+   CloudPilot Local Simulation
+==================================== */
+
+function showLocalLab() {
+
+    const localMode = new URLSearchParams(
+        window.location.search
+    ).get("local");
+
+    if (localMode !== "1") return;
+
+    $("proxyLabel").textContent = signal()
+        ? "Local simulation"
+        : "Simulation offline";
+
+    if (page !== "servers" && page !== "pools") {
+        return;
+    }
+
+    const root = $(page);
+
+    const id = page + "Local";
+
+    if (!$(id)) {
+
+        const box = document.createElement("article");
+
+        box.id = id;
+
+        box.innerHTML = `
+
+            <h2></h2>
+
+            <p class="muted"
+               style="margin:15px 0 25px">
+            </p>
+
+            <div id="${id}Table"></div>
+
+            <a class="button"
+               style="margin-top:20px;display:inline-flex"
+               href="http://127.0.0.1:9000/"
+               target="_blank"
+               rel="noopener">
+
+                Open local demo ↗
+
+            </a>
+
+        `;
+
+        root.prepend(box);
+
+        for (const child of root.children) {
+
+            if (child !== box) {
+
+                child.style.setProperty(
+                    "display",
+                    "none",
+                    "important"
+                );
+
+            }
+
+        }
+
+    }
+
+    const box = $(id);
+
+    const data =
+
+        feed?.site === "http://127.0.0.1:9000/" &&
+
+        signal() &&
+
+        feed.current;
+
+    $("subtitle").textContent =
+        "Local simulation · Read only";
+
+    box.querySelector("h2").textContent =
+
+        page === "servers"
+
+            ? "Local demo servers"
+
+            : "Local load balancer · Port 9000";
+
+    $(id + "Table").hidden = !data;
+
+    const demoButton = box.querySelector("a");
+
+    demoButton.style.display = data
+        ? "inline-flex"
+        : "none";
+
+    const info = box.querySelector("p");
+
+    if (!data) {
+
+        info.textContent =
+            "Waiting for simulation.py on port 9101…";
+
+        return;
+
+    }
+
+    const count = rows().filter(
+
+        ([, member]) => member.status === "UP"
+
+    ).length;
+
+    if (page === "servers") {
+
+        info.textContent =
+
+            `${count} of 2 healthy · ` +
+
+            "Use 1 or 2 in the terminal";
+
+    } else {
+
+        info.textContent =
+
+            `Algorithm: Round Robin · ` +
+
+            `Status: ${data.pool.status} · ` +
+
+            `Responses: ${data.front.total} · ` +
+
+            `Failed: ${data.front.failed}`;
+
+    }
+
+    trafficTable(id + "Table");
+
+}

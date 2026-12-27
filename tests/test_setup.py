@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@unittest.skipIf(sys.platform == "win32", "Requires Linux installer environment")
 class InstallerTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

@@ -21,7 +21,11 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         results = [available, outage, rejected, missing, {"servers": []}, available]
         expected = ["connected", "disconnected", "unauthorized", "unconfigured",
                     "connected", "connected"]
-        req = SimpleNamespace(app=main.app)
+        auth = main.dashboard_session
+        sessions = patch.dict(auth._sessions, {"unit": auth.monotonic() + 60})
+        sessions.start()
+        self.addCleanup(sessions.stop)
+        req = SimpleNamespace(app=main.app, cookies={auth.COOKIE: "unit"})
         with patch.object(main.nova, "servers", side_effect=results), patch.object(main, "INTERVAL", 0.1):
             async with main.lifespan(main.app):
                 frames = (await main.live(req)).body_iterator
@@ -43,7 +47,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
                 await frames.aclose()
 
     def test_dashboard_uses_only_the_stream(self):
-        client = TestClient(main.app)
+        client = TestClient(main.app, base_url=main.dashboard_session.ORIGIN, client=("127.0.0.1", 50000))
         script = client.get("/status.js").text
         self.assertIn('new EventSource("/api/live")', script)
         self.assertNotIn("127.0.0.1", script)
