@@ -1,0 +1,7 @@
+profile,trial,detection_s,recovery_s,requests,failures,solo_web02_success,web01_returned,verified
+baseline,1,11.045,10.112,32,5,5,True,True
+baseline,2,14.621,9.947,34,7,5,True,True
+baseline,3,14.867,9.925,34,7,5,True,True
+tuned,1,3.254,5.106,19,1,5,True,True
+tuned,2,3.794,4.863,18,1,5,True,True
+tuned,3,3.930,4.822,18,1,5,True,True
